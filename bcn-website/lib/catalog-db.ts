@@ -9,6 +9,7 @@ import type { BundleComponent, Product, ProductCategory, ProductImage, ProductTy
 const PRODUCT_IMAGE_BUCKET = "product-images";
 
 type DbProduct = {
+  sold_out: boolean | null;
   id: string;
   slug: string;
   name: string;
@@ -69,6 +70,7 @@ type DbProduct = {
 };
 
 type DbVariant = {
+  sold_out: boolean | null;
   id: string;
   product_id: string;
   name: string;
@@ -109,8 +111,30 @@ function getSupabaseServerClient() {
   });
 }
 
-export async function getCatalogProducts() {
+export async function getCatalogProducts(options: { strict?: boolean } = {}): Promise<Product[]> {
   const supabase = getSupabaseServerClient();
+  if (options.strict || process.env.NODE_ENV === "production") {
+    if (!supabase) throw new Error("Catalog configuration is unavailable.");
+    async function all(table: string, activeOnly = false) {
+      const rows: Record<string, unknown>[] = [];
+      let expectedCount: number | undefined;
+      while (rows.length < 50000) {
+        let query = supabase!.from(table).select("*", { count: "exact" }).order("id");
+        if (activeOnly) query = query.eq("active", true);
+        const result = await query.range(rows.length, rows.length + 999);
+        if (result.error || !result.data || result.count === null) throw new Error("Catalog data is unavailable.");
+        if (expectedCount !== undefined && result.count !== expectedCount) throw new Error("Catalog changed during pagination; retry.");
+        expectedCount = result.count;
+        rows.push(...result.data);
+        if (new Set(rows.map(row => row.id)).size !== rows.length) throw new Error("Duplicate catalog rows.");
+        if (rows.length === result.count) return rows;
+        if (!result.data.length || rows.length > result.count) throw new Error("Catalog data is incomplete.");
+      }
+      throw new Error("Catalog exceeds the safe feed limit.");
+    }
+    const [products, variants, images, components] = await Promise.all([all("products", true), all("product_variants"), all("product_images"), all("bundle_components")]);
+    return mapDbProducts(products as unknown as DbProduct[], variants as unknown as DbVariant[], images as unknown as DbImage[], components as unknown as DbBundleComponent[], supabase);
+  }
   if (!supabase) return fallbackProducts.filter((product) => product.active);
 
   const { data: productRows, error } = await supabase
@@ -126,7 +150,7 @@ export async function getCatalogProducts() {
   if (productIds.length === 0) return [];
 
   const [{ data: variantRows }, { data: imageRows }, { data: bundleComponentRows }] = await Promise.all([
-    supabase.from("product_variants").select("*").in("product_id", productIds).eq("active", true).order("name", { ascending: true }),
+    supabase.from("product_variants").select("*").in("product_id", productIds).order("name", { ascending: true }),
     supabase.from("product_images").select("*").in("product_id", productIds).order("sort_order", { ascending: true }),
     supabase.from("bundle_components").select("*").in("bundle_product_id", productIds).order("sort_order", { ascending: true })
   ]);
@@ -173,10 +197,12 @@ function mapDbProducts(
   supabase: ReturnType<typeof getSupabaseServerClient>
 ): Product[] {
   const mappedProducts = products.map<Product>((product) => {
-    const baseInventory = Number(product.inventory) || 0;
+    const baseInventory = product.sold_out ? 0 : Number(product.inventory) || 0;
     const productVariants = variants
-      .filter((variant) => variant.product_id === product.id)
+      .filter((variant) => variant.product_id === product.id && variant.active !== false && !/^(new option|new variant|option)$/i.test(variant.name.trim()))
       .map<ProductVariation>((variant) => ({
+        active: variant.active !== false,
+        soldOut: Boolean(variant.sold_out),
         id: variant.id,
         name: variant.name,
         sku: variant.sku ?? "",
@@ -186,7 +212,7 @@ function mapDbProducts(
       }));
     const displayVariants = productVariants.map((variant) => ({
       ...variant,
-      inventory: product.category === "Seeds" ? getVariantAvailableInventory({ category: product.category, inventory: baseInventory }, variant) : variant.inventory
+      inventory: getVariantAvailableInventory({ category: product.category, inventory: baseInventory, soldOut: Boolean(product.sold_out) }, variant)
     }));
 
     const productImages = images
@@ -200,6 +226,8 @@ function mapDbProducts(
 
     return {
       id: product.id,
+      soldOut: Boolean(product.sold_out),
+      hasVariants: variants.some(variant => variant.product_id === product.id),
       slug: product.slug,
       name: product.name,
       scientificName: product.scientific_name ?? "",
@@ -288,6 +316,7 @@ function mapDbProducts(
                 commonName: componentProduct.commonName,
                 category: componentProduct.category,
                 inventory: componentProduct.inventory,
+                soldOut: componentProduct.soldOut,
                 images: componentProduct.images,
                 imageDetails: componentProduct.imageDetails,
                 variations: componentProduct.variations

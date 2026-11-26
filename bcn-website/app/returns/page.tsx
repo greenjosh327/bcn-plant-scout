@@ -1,0 +1,16 @@
+import { ShopPolicyLayout } from "@/components/shop-policy-layout";
+import { contactEmails, mailto } from "@/lib/contact";
+import { SHOP_POLICY_REVIEW_REQUIRED, buildShopPolicyMetadata } from "@/lib/shop-policies";
+
+export const metadata = buildShopPolicyMetadata("Returns & refunds | BCN Shop", "BCN Shop return and refund policy for seed packets, nursery plants and order issues.", "/returns");
+
+export default function ReturnsPage() {
+  return <ShopPolicyLayout title="Returns & refunds" intro="Contact BCN for help with a return, refund or order issue. Please coordinate with us before sending any items back." draft={SHOP_POLICY_REVIEW_REQUIRED}>
+    <section><h2>Unopened seed packets — 14-day return window</h2><p>Request a return of unopened, unused seed packets within 14 days of delivery. Keep the original packaging and contact BCN with your order number before sending anything back.</p><p>BCN will provide return instructions and the appropriate return address when your return is authorized.</p></section>
+    <section><h2>Live nursery plants and cuttings</h2><p>Live plants and cuttings are not eligible for change-of-mind returns. This restriction does not exclude help for an incorrect or damaged delivery, or protections available under applicable law.</p></section>
+    <section><h2>Damaged, incorrect or missing orders</h2><p>Contact <a href={mailto(contactEmails.orders, "Damaged, incorrect or missing order")}>{contactEmails.orders}</a> promptly with your order number and a description of the issue. For damage or incorrect items, photographs of the item, outer packaging and shipping label can help BCN review what happened. Do not send payment-card details.</p><p>For a missing delivery, include the tracking number if available. Economy Seed Mail has no tracking. BCN will review the issue and discuss an appropriate resolution, including a replacement, carrier claim or refund where applicable.</p></section>
+    <section><h2>Exchanges and restocking fees</h2><p>BCN does not accept change-of-mind exchanges. There is no restocking fee ($0).</p></section>
+    <section><h2>Return postage and refunds</h2><p>The customer pays postage for an approved change-of-mind seed-packet return. For an incorrect or damaged order, contact BCN before purchasing return postage so we can coordinate the appropriate return or remedy.</p><p>For an eligible return, BCN processes an approved refund to the original payment method within 5 business days after receiving and inspecting the return. For other order issues, an approved refund is returned to the original payment method once the issue has been reviewed. BCN will confirm the refund amount, including the treatment of shipping charges, as part of resolving your request. A bank or payment provider may take additional time to post a refund.</p></section>
+    <section><h2>Cancellations and consumer protections</h2><p>For a cancellation or address change, contact BCN as soon as possible. Whether a change can be made depends on fulfillment progress. Nothing in this policy removes consumer protections that apply to an order.</p><p>See <a href="/shipping">shipping information</a> and <a href="/terms">terms and conditions</a> for related information.</p></section>
+  </ShopPolicyLayout>;
+}

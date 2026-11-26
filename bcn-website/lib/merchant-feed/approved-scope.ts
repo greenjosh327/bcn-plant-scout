@@ -1,0 +1,31 @@
+// Owner-approved seed launch, November 16, 2026. Verified fee-zero offers only.
+// Live plants and missing-photo products remain excluded.
+export const APPROVED_OFFER_IDS = new Set<string>([
+  "bcnv_20e0f26933253ff68404337c7bd798c316c2176a",
+  "bcnv_3a85776f62d98cc1700087c39d0dad0d34b409f9",
+  "bcnv_45feb6ed564be2d907d35164f31295f3731261f3",
+  "bcnv_4b715525dca3615d99a93671b8fdbd1f8eec90bf",
+  "bcnv_5c57b9728d08c330d3174d81b7e15f9bbdf3c8cc",
+  "bcnv_5de63e54279e36c74b52fbc06136df50cac990e7",
+  "bcnv_71293d25cc35a9ba347fcdb9bdcfada58aab96f4",
+  "bcnv_c370c37f8b4adc8d22e641cee1bf529f259b8cd5",
+  "bcnv_d7c065cc088d20bd2922dee41b371b61f7316682",
+  "bcnv_ea8339432eb414882768a517071201fa19e02484",
+  "prod_0b70691c-58ab-45d0-b392-87f19b0433bf",
+  "prod_373a4d3c-96b8-493b-a1b1-edf62ada5fb5",
+  "prod_524e7b06-d18c-4fe7-a74e-96c7a0e1bd4a",
+  "prod_6365ffae-5dda-4d0c-84e6-90b20469d2b1",
+  "prod_american-cranberrybush-seeds",
+  "prod_bb82b070-4894-4f5e-b332-660b47584560",
+  "prod_black-gum-tupelo-bareroot",
+  "prod_c747934f-4a0c-4850-a205-e90a8c1f0dc5",
+  "prod_carolina-snailseed-seeds",
+  "prod_common-milkweed-seeds",
+  "prod_maypop-seeds",
+  "prod_native-berry-food-forest-seed-collection",
+  "prod_pennsylvania-native-seed-collection",
+  "prod_prairifire-crabapple-seeds",
+  "prod_staghorn-sumac-seeds",
+  "prod_swamp-chestnut-oak-acorns",
+  "prod_wildlife-habitat-seed-collection"
+]);

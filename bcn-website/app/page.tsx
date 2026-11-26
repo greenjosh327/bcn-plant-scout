@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import {headers} from "next/headers";
 import Image from "next/image";
 import Link from "next/link";
 import { JsonLd } from "@/components/json-ld";
@@ -9,15 +10,25 @@ import { getFeaturedCatalogProducts } from "@/lib/catalog-db";
 import { buildPageMetadata } from "@/lib/seo";
 import { buildHomepageStructuredData } from "@/lib/structured-data";
 import { pageVisible } from "@/lib/challenge/server";
+import {ShopCatalog} from "@/components/shop-catalog";
+import {BCN_SHOP_ORIGIN,getBcnSiteOrigin} from "@/lib/storefront";
+import {getShopPageMetadata} from "@/lib/shop-page-data";
+import type {ShopSearchParams} from "@/lib/catalog-navigation";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = buildPageMetadata({
+const nurseryMetadata: Metadata = buildPageMetadata({
   title: "Base Camp North Native Tree Seeds and Plants in Pennsylvania",
   description:
     "Base Camp North offers native tree seeds, nursery plants, wildlife food trees, and habitat planting supplies from Pennsylvania.",
   path: "/"
 });
+
+type HomePageProps={searchParams?:Promise<ShopSearchParams>};
+export async function generateMetadata({searchParams}:HomePageProps):Promise<Metadata>{
+  return getBcnSiteOrigin((await headers()).get("host"))===BCN_SHOP_ORIGIN
+    ?getShopPageMetadata(await searchParams??{}) :nurseryMetadata;
+}
 
 const reasons = [
   ["Native plants", "Species chosen for local habitat value, not just shelf appeal."],
@@ -32,7 +43,8 @@ const jumpLinks = [
   ["Field Notes", "/articles", "Propagation notes, species writeups, and practical restoration lessons."]
 ];
 
-export default async function HomePage() {
+export default async function HomePage({searchParams}:HomePageProps) {
+  if(getBcnSiteOrigin((await headers()).get("host"))===BCN_SHOP_ORIGIN)return <ShopCatalog searchParams={searchParams}/>;
   const featured = await getFeaturedCatalogProducts();
   const featuredArticles = getFeaturedArticles(3);
 

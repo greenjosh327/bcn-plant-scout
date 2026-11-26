@@ -1,11 +1,13 @@
+import { getProductAvailableInventory } from "@/lib/inventory";
 import type { Metadata } from "next";
-import Image from "next/image";
+import { ProductPhoto } from "@/components/product-photo";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { GoogleEcommerceTracker } from "@/components/google-ecommerce-tracker";
 import { JsonLd } from "@/components/json-ld";
 import { ProductCard } from "@/components/product-card";
 import { ProductPurchasePanel } from "@/components/product-purchase-panel";
+import { getVariationKey } from "@/lib/cart";
 import { getCatalogProductBySlug, getRelatedCatalogProducts } from "@/lib/catalog-db";
 import { productToGoogleAnalyticsItem } from "@/lib/marketing/google-analytics";
 import { getProductImages } from "@/lib/product-images";
@@ -17,6 +19,7 @@ export const dynamic = "force-dynamic";
 
 type ProductPageProps = {
   params: Promise<{ slug: string }>;
+  searchParams?: Promise<{ variant?: string | string[] }>;
 };
 
 export async function generateMetadata({ params }: ProductPageProps): Promise<Metadata> {
@@ -30,10 +33,14 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
   return buildProductMetadata(product);
 }
 
-export default async function ProductPage({ params }: ProductPageProps) {
+export default async function ProductPage({ params, searchParams }: ProductPageProps) {
   const resolvedParams = await params;
   const product = await getCatalogProductBySlug(resolvedParams.slug);
   if (!product) notFound();
+  const requestedVariant = (await searchParams)?.variant;
+  const selectedVariant = typeof requestedVariant === "string" ? product.variations?.find(variant => getVariationKey(variant) === requestedVariant) : undefined;
+  if (requestedVariant !== undefined && !selectedVariant) notFound();
+  const schemaProduct = selectedVariant ? { ...product, variations: [selectedVariant] } : product;
 
   const related = await getRelatedCatalogProducts(product);
   const growingFacts = [
@@ -69,20 +76,20 @@ export default async function ProductPage({ params }: ProductPageProps) {
 
   return (
     <main className="container py-12">
-      <JsonLd data={buildProductPageStructuredData(product)} />
+      <JsonLd data={buildProductPageStructuredData(schemaProduct)} />
       <GoogleEcommerceTracker
         eventName="view_item"
         params={{
           currency: "USD",
-          value: product.price,
-          items: [productToGoogleAnalyticsItem(product)]
+          value: selectedVariant?.price ?? product.price,
+          items: [productToGoogleAnalyticsItem(product, selectedVariant)]
         }}
       />
       <div className="grid gap-10 lg:grid-cols-[1.05fr_0.95fr]">
         <div className="grid gap-4">
           {productImages.map((image, index) => (
             <div key={`${image.url}-${index}`} className="relative aspect-[4/3] overflow-hidden rounded-lg bg-sage">
-              <Image src={image.url} alt={image.altText} fill className="object-cover" />
+              <ProductPhoto image={image} productName={product.name} sizes="(min-width: 1024px) 50vw, 100vw" />
             </div>
           ))}
         </div>
@@ -109,7 +116,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
                     <div className="text-right">
                       <p className="font-black text-pine">${variation.price}</p>
                       <p className="mt-1 text-xs font-bold text-stone">
-                        {variation.inventory > 0 ? `${variation.inventory} available` : "Sold out"}
+                        {getProductAvailableInventory(product, variation) > 0 ? `${getProductAvailableInventory(product, variation)} available` : "Sold out"}
                       </p>
                     </div>
                   </div>
@@ -137,7 +144,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
                     >
                       <div className="relative aspect-square overflow-hidden rounded-md bg-sage">
                         {componentImage ? (
-                          <Image src={componentImage.url} alt={componentImage.altText} fill className="object-cover" sizes="64px" />
+                          <ProductPhoto image={componentImage} productName={componentProduct.name} sizes="64px" />
                         ) : null}
                       </div>
                       <div>
@@ -151,13 +158,13 @@ export default async function ProductPage({ params }: ProductPageProps) {
               </div>
             </div>
           ) : null}
-          <ProductPurchasePanel product={product} />
+          <ProductPurchasePanel key={selectedVariant ? getVariationKey(selectedVariant) : "default"} product={product} initialVariantKey={selectedVariant ? getVariationKey(selectedVariant) : undefined} />
           {showSeedShippingNote ? (
             <p className="mt-4 rounded-md bg-sage/60 p-4 text-sm font-bold leading-6 text-stone">
               Seed packets can ship by $2 Economy Seed Mail without tracking when they fit in one envelope. Tracked USPS options are available at checkout, and up to 12 seed packets usually fit in one envelope.
             </p>
           ) : null}
-          <p className="mt-3 text-sm text-stone">Checkout runs through Stripe. Pickup and shipping options are checked before payment.</p>
+          <p className="mt-3 text-sm text-stone">Checkout runs through Stripe. A shipping address and supported shipping method are required before payment.</p>
         </section>
       </div>
 

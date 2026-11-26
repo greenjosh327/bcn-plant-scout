@@ -6,6 +6,7 @@ import { getShippingRuntimeConfig } from "@/lib/shipping/server";
 import { buildShippingQuoteDraft, ShippingQuoteError } from "@/lib/shipping/quote-builder";
 import type { ShippingAddressInput } from "@/lib/shipping/address";
 import type { ShippingQuoteOption } from "@/lib/shipping/types";
+import {SHIPPING_ONLY_MESSAGE} from "@/lib/shipping/shipping-only";
 
 export const runtime = "nodejs";
 
@@ -42,6 +43,7 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json({ error: "Quote request was not valid JSON." }, { status: 400 });
   }
+  if(!body||body.fulfillment!=="shipping")return NextResponse.json({error:SHIPPING_ONLY_MESSAGE},{status:400});
 
   try {
     const [cart, runtimeConfig] = await Promise.all([
@@ -51,7 +53,7 @@ export async function POST(request: Request) {
 
     const draft = await buildShippingQuoteDraft({
       cart,
-      fulfillment: body.fulfillment === "shipping" ? "shipping" : "pickup",
+      fulfillment: "shipping",
       destinationAddress: body.destinationAddress,
       email: body.email,
       packagePresets: runtimeConfig.packagePresets,

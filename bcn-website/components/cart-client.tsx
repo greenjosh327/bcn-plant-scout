@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import { ProductPhoto } from "@/components/product-photo";
 import { useEffect, useMemo, useState } from "react";
 import { trackShopAnalyticsEvent } from "@/lib/analytics/shop-analytics";
 import { CART_STORAGE_KEY, type CartLine, type CartProduct, formatMoney, getVariationKey, normalizeCartLines, pruneCartLinesForProducts } from "@/lib/cart";
@@ -12,7 +12,7 @@ type CartClientProps = {
   products: CartProduct[];
 };
 
-type Fulfillment = "pickup" | "shipping";
+
 type EnrichedCartLine = CartLine & {
   product: CartProduct;
   variant?: NonNullable<CartProduct["variations"]>[number];
@@ -82,7 +82,7 @@ function optionDetail(option: ShippingQuoteOption) {
 
 export function CartClient({ products }: CartClientProps) {
   const [lines, setLines] = useState<CartLine[]>([]);
-  const [fulfillment, setFulfillment] = useState<Fulfillment>("pickup");
+  const fulfillment = "shipping";
   const [email, setEmail] = useState("");
   const [checkingOut, setCheckingOut] = useState(false);
   const [quoteLoading, setQuoteLoading] = useState(false);
@@ -132,9 +132,7 @@ export function CartClient({ products }: CartClientProps) {
 
   const subtotal = enriched.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
   const digitalOnly = enriched.every((line) => line.product.shippingClass === "digital");
-  const hasSeedEnvelopeItems = enriched.some((line) => line.product.shippingClass === "seed_envelope");
   const hasShippingBlockedItems = enriched.some((line) => line.product.shippingClass !== "digital" && !(line.product.shippingEnabled ?? line.product.ships));
-  const hasPickupBlockedItems = enriched.some((line) => line.product.shippingClass !== "digital" && !(line.product.localPickupEnabled ?? line.product.localPickup));
   const hasShippingSetupMissing = enriched.some((line) =>
     line.product.shippingClass !== "digital"
     && (line.product.shippingEnabled ?? line.product.ships)
@@ -143,9 +141,7 @@ export function CartClient({ products }: CartClientProps) {
   const selectedShippingOption = quote?.options.find((option) => option.id === selectedShippingOptionId) ?? null;
   const inventoryValidation = useMemo(() => validateCartInventory(enriched), [enriched]);
   const addressComplete = Boolean(shippingAddress.street1.trim() && shippingAddress.city.trim() && shippingAddress.state.trim() && shippingAddress.zip.trim());
-  const fulfillmentAllowed = fulfillment === "pickup"
-    ? (digitalOnly || !hasPickupBlockedItems)
-    : (!digitalOnly && !hasShippingBlockedItems && !hasShippingSetupMissing);
+  const fulfillmentAllowed = !digitalOnly && !hasShippingBlockedItems && !hasShippingSetupMissing;
   const shippingReady = fulfillment !== "shipping"
     || Boolean(selectedShippingOption && (!selectedShippingOption.requiresUntrackedAcknowledgement || untrackedAcknowledged));
   const canRequestQuote = enriched.length > 0
@@ -158,6 +154,7 @@ export function CartClient({ products }: CartClientProps) {
     && fulfillmentAllowed
     && inventoryValidation.valid
     && shippingReady
+    && addressComplete
     && !checkingOut
     && !quoteLoading;
   const shippingAmount = selectedShippingOption ? selectedShippingOption.amountCents / 100 : 0;
@@ -185,11 +182,8 @@ export function CartClient({ products }: CartClientProps) {
   function fulfillmentLabel(product: CartProduct) {
     if (product.shippingClass === "digital") return "Digital delivery";
     const ships = product.shippingEnabled ?? product.ships;
-    const pickup = product.localPickupEnabled ?? product.localPickup;
-    if (ships && pickup) return product.shippingConfigurationComplete ? "Ships or pickup" : "Shipping setup pending";
-    if (ships) return product.shippingConfigurationComplete ? "Ships" : "Shipping setup pending";
-    if (pickup) return "Pickup only";
-    return "Fulfillment setup pending";
+    if (ships && product.shippingClass !== "oversized_pickup_only") return product.shippingConfigurationComplete ? "Ships" : "Shipping setup pending";
+    return "Unavailable for online shipping";
   }
 
   async function requestShippingQuote() {
@@ -320,11 +314,9 @@ export function CartClient({ products }: CartClientProps) {
             return (
               <article key={getLineKey(line)} className="grid gap-4 rounded-md bg-sage/45 p-4 md:grid-cols-[120px_1fr_auto]">
                 <div className="relative aspect-[4/3] overflow-hidden rounded-md bg-sage">
-                  <Image
-                    src={primaryImage.url}
-                    alt={primaryImage.altText}
-                    fill
-                    className="object-cover"
+                  <ProductPhoto
+                    image={primaryImage}
+                    productName={line.product.name}
                     sizes="120px"
                   />
                 </div>
@@ -357,52 +349,15 @@ export function CartClient({ products }: CartClientProps) {
 
       <aside className="field-card h-fit p-6">
         <h2 className="text-2xl font-black text-pine">Checkout</h2>
-        <div className="mt-5 grid gap-3">
-          <button
-            className={`button ${fulfillment === "pickup" ? "button-primary" : "button-secondary"}`}
-            type="button"
-            onClick={() => {
-              setFulfillment("pickup");
-              setMessage("");
-            }}
-          >
-            Local pickup
-          </button>
-          <button
-            className={`button ${fulfillment === "shipping" ? "button-primary" : "button-secondary"}`}
-            type="button"
-            disabled={digitalOnly}
-            onClick={() => {
-              setFulfillment("shipping");
-              setMessage("");
-            }}
-          >
-            Ship eligible items
-          </button>
-        </div>
+        <p className="mt-5 font-bold text-pine">Shipping only — enter your delivery address for available USPS services.</p>
         {fulfillment === "shipping" && hasShippingBlockedItems ? (
           <p className="mt-4 rounded-md bg-rust/10 p-3 text-sm font-bold text-rust">
-            Your cart includes pickup-only items. Remove them or choose local pickup.
+            Your cart includes items unavailable for online shipping. Remove them before checkout.
           </p>
         ) : null}
         {fulfillment === "shipping" && hasShippingSetupMissing ? (
           <p className="mt-4 rounded-md bg-rust/10 p-3 text-sm font-bold text-rust">
             One or more products need shipping setup before they can be shipped.
-          </p>
-        ) : null}
-        {fulfillment === "pickup" && hasPickupBlockedItems ? (
-          <p className="mt-4 rounded-md bg-rust/10 p-3 text-sm font-bold text-rust">
-            Your cart includes an item that is not eligible for local pickup.
-          </p>
-        ) : null}
-        {digitalOnly ? (
-          <p className="mt-4 rounded-md bg-sage/60 p-3 text-sm font-bold text-stone">
-            Digital-only carts do not need shipping or pickup.
-          </p>
-        ) : null}
-        {fulfillment === "shipping" && hasSeedEnvelopeItems ? (
-          <p className="mt-4 rounded-md bg-sage/60 p-3 text-sm font-bold text-stone">
-            Seed-only carts under the envelope limit can use $2 Economy Seed Mail without tracking. Tracked USPS options are shown with live rates.
           </p>
         ) : null}
         {!inventoryValidation.valid ? (
@@ -557,7 +512,7 @@ export function CartClient({ products }: CartClientProps) {
           </div>
           <div className="mt-3 flex items-center justify-between text-stone">
             <span>Shipping</span>
-            <span>{digitalOnly ? "Not needed" : fulfillment === "pickup" ? "Free pickup" : selectedShippingOption ? formatMoney(shippingAmount) : "Get quote"}</span>
+            <span>{selectedShippingOption ? formatMoney(shippingAmount) : "Get quote"}</span>
           </div>
           <div className="mt-3 flex items-center justify-between text-stone">
             <span>Tax</span>

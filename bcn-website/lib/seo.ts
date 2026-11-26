@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import { getPrimaryProductImage } from "./product-images";
 import { prependProductProvenance } from "./product-provenance";
+import { BCN_MAIN_ORIGIN, BCN_SHOP_ORIGIN, isShopCanonicalPath, type BcnSiteOrigin } from "./storefront";
+import {getCatalogSelection, type ShopSearchParams} from "./catalog-navigation";
 import type { Product } from "./types";
 
 export const siteConfig = {
   name: "Base Camp North",
-  url: "https://basecampnorthpa.com",
+  url: BCN_MAIN_ORIGIN,
   defaultTitle: "Base Camp North | Native Trees, Seeds and Habitat Plants",
   titleTemplate: "%s | Base Camp North",
   defaultDescription:
@@ -25,6 +27,7 @@ type PageMetadataInput = {
   description: string;
   path: string;
   robots?: Metadata["robots"];
+  siteOrigin?: BcnSiteOrigin;
 };
 
 type SocialImageInput = {
@@ -60,14 +63,17 @@ const VERIFIED_LOCAL_SOCIAL_IMAGES = new Set([
   "/images/articles/landowner-seed-collection-research.png"
 ]);
 
-export function buildCanonicalUrl(path = "/") {
+export function buildCanonicalUrl(path = "/", siteOrigin?: BcnSiteOrigin) {
   const pathOnly = path
     .trim()
     .replace(/^https?:\/\/[^/]+/i, "")
     .split(/[?#]/)[0];
   const normalizedPath = `/${pathOnly.replace(/^\/+/, "")}`.replace(/\/{2,}/g, "/");
 
-  return new URL(normalizedPath, siteConfig.url).toString();
+  const origin = isShopCanonicalPath(normalizedPath) ? BCN_SHOP_ORIGIN : siteOrigin ?? siteConfig.url;
+  const pathWithoutTrailingSlash=normalizedPath.replace(/\/$/, "")||"/";
+  const canonicalPath=pathWithoutTrailingSlash === "/shop" ? "/" : pathWithoutTrailingSlash;
+  return new URL(canonicalPath, origin).toString();
 }
 
 export function buildRootMetadata(): Metadata {
@@ -75,6 +81,9 @@ export function buildRootMetadata(): Metadata {
 
   return {
     metadataBase: new URL(siteConfig.url),
+    verification: {
+      google: "NJW4KYwF6Rx2nWt9Ji1q9VYbJvIvzlbgaLABSjkdjqg"
+    },
     title: {
       default: siteConfig.defaultTitle,
       template: siteConfig.titleTemplate
@@ -103,14 +112,15 @@ export function buildRootMetadata(): Metadata {
   };
 }
 
-export function buildPageMetadata({ title, description, path, robots }: PageMetadataInput): Metadata {
+export function buildPageMetadata({ title, description, path, robots, siteOrigin }: PageMetadataInput): Metadata {
   const cleanTitle = cleanMetaTitle(title);
   const metadataTitle = cleanTitle.includes(siteConfig.name) ? { absolute: cleanTitle } : cleanTitle;
   const cleanDescription = cleanMetaDescription(description) || siteConfig.defaultDescription;
-  const canonical = buildCanonicalUrl(path);
+  const canonical = buildCanonicalUrl(path,siteOrigin);
   const image = getDefaultSocialImage();
 
   return {
+    metadataBase: new URL(new URL(canonical).origin),
     title: metadataTitle,
     description: cleanDescription,
     alternates: {
@@ -142,6 +152,7 @@ export function buildProductMetadata(product: Product): Metadata {
   const image = getProductSocialImage(product);
 
   return {
+    metadataBase: new URL(BCN_SHOP_ORIGIN),
     title,
     description,
     alternates: {
@@ -163,6 +174,19 @@ export function buildProductMetadata(product: Product): Metadata {
       images: image ? [toTwitterImage(image)] : undefined
     }
   };
+}
+
+export function buildShopCatalogMetadata(params:ShopSearchParams={},hasProducts=true):Metadata {
+  const selection=getCatalogSelection(params);
+  const title=selection.category==="Seeds"?"Native Tree Seeds for Sale":selection.category==="Plants"?"Native Nursery Plants for Sale":selection.category==="Cuttings"?"Plant Cuttings for Sale":"Native Tree Seeds and Nursery Plants for Sale";
+  const metadata=buildPageMetadata({title,description:"Shop available tree seeds, nursery plants, and wildlife-focused growing products from Base Camp North in Pennsylvania.",path:"/",siteOrigin:BCN_SHOP_ORIGIN,robots:{index:selection.indexable&&hasProducts,follow:true}});
+  // Only curated categories are canonical query URLs. Sorting, tracking and
+  // internal searches never create additional canonical product collections.
+  const canonical=new URL(selection.canonicalPath,BCN_SHOP_ORIGIN).href;
+  // This Next.js release drops a root URL's query when metadataBase is set.
+  // All social URLs here are already absolute, so query canonicals can safely
+  // opt out of base resolution without changing root-layout metadata.
+  return {...metadata,metadataBase:selection.canonicalPath.includes("?")?null:metadata.metadataBase,alternates:{canonical},openGraph:{...metadata.openGraph,url:canonical}};
 }
 
 export function buildNoindexMetadata(): Metadata {

@@ -9,7 +9,7 @@ import type {
 import { SHIPPING_METHOD_LABELS } from "./types";
 
 const ECONOMY_WARNING = "Lowest-cost option. Tracking is not included, and delivery time is not guaranteed. BCN cannot provide tracking updates for this shipping method.";
-const TREE_UNAVAILABLE_MESSAGE = "Tree shipping is temporarily unavailable. Please try again shortly or select local pickup if available.";
+const TREE_UNAVAILABLE_MESSAGE = "Tree shipping is temporarily unavailable. Please try again shortly.";
 
 function physicalItems(items: ShippingCartItem[]) {
   return items.filter((item) => item.shippingClass !== "digital");
@@ -74,7 +74,7 @@ export function evaluateShippingRules(
   const hasPhysicalItems = physical.length > 0;
   const hasTree = shippable.some((item) => item.shippingClass === "tree");
   const hasPickupOnlyItem = physical.some((item) => item.shippingClass === "oversized_pickup_only" || !item.shippingEnabled);
-  const localPickupEligible = physical.length > 0 && physical.every((item) => item.localPickupEnabled);
+  const localPickupEligible = false;
   const allPhysicalCanShip = physical.length > 0 && physical.every((item) => item.shippingClass !== "oversized_pickup_only" && item.shippingEnabled);
   const packageCount = packagePlan.packages.length;
   const extras = getShippingExtras(items, settings, subtotalCents);
@@ -92,17 +92,6 @@ export function evaluateShippingRules(
     }));
   }
 
-  if (localPickupEligible) {
-    options.push(makeOption({
-      methodCode: "local_pickup",
-      amountCents: settings.localPickupCents,
-      provider: "local_pickup",
-      rateMode: "no_charge",
-      trackingIncluded: false,
-      packageCount: 0,
-      checkoutSupported: true
-    }));
-  }
 
   if (!allPhysicalCanShip || !hasPackagePlanForShipping(packagePlan)) {
     return {
@@ -123,6 +112,7 @@ export function evaluateShippingRules(
   const economyEligible = settings.economySeedMailEnabled
     && allSeedEnvelope
     && packageCount === 1
+    && packagePlan.packages.every(pkg => pkg.packagePresetCode === "seed_envelope_4x6")
     && seedEnvelopeQuantity <= settings.maxSeedPacketsPerEconomyEnvelope
     && seedEnvelopeWeight <= settings.maxEconomyEnvelopeWeightOz;
 
@@ -142,6 +132,13 @@ export function evaluateShippingRules(
 
   const groundEligible = settings.groundAdvantageEnabled
     && !hasTree
+    && packagePlan.packages.every(pkg => {
+      const dimensions = [pkg.lengthIn,pkg.widthIn,pkg.heightIn].sort((a,b)=>b-a);
+      return Number.isFinite(pkg.weightOz) && pkg.weightOz > 0 && pkg.weightOz <= 70 * 16
+        && dimensions.every(n=>Number.isFinite(n)&&n>0)
+        && dimensions[0] >= 6 && dimensions[1] >= 3 && dimensions[2] >= 0.25
+        && dimensions[0] + 2 * (dimensions[1] + dimensions[2]) <= 130;
+    })
     && shippable.every((item) =>
       ["seed_envelope", "seed_package", "small_package", "cutting", "live_plant"].includes(item.shippingClass)
       && item.allowGroundAdvantage
@@ -211,12 +208,10 @@ export function getCheckoutShippingOptions(evaluation: ShippingRuleEvaluation) {
 export function getShippingBlockMessage(evaluation: ShippingRuleEvaluation) {
   if (evaluation.hasTree) return TREE_UNAVAILABLE_MESSAGE;
   if (evaluation.packageErrors.length > 0) return evaluation.packageErrors[0];
-  if (evaluation.hasPickupOnlyItem) return "Your cart includes pickup-only items. Remove them or choose local pickup.";
+  if (evaluation.hasPickupOnlyItem) return "Your cart includes items unavailable for online shipping. Remove them before checkout.";
   return "No eligible shipping method is available for this cart.";
 }
 
-export function getPickupBlockMessage(evaluation: ShippingRuleEvaluation) {
-  if (evaluation.digitalOnly) return "";
-  if (!evaluation.localPickupEligible) return "Your cart includes an item that is not eligible for local pickup.";
-  return "";
+export function getPickupBlockMessage(_evaluation: ShippingRuleEvaluation) {
+  return "BCN Shop offers shipping only.";
 }

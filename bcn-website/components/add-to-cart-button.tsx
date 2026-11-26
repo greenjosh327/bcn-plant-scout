@@ -10,6 +10,7 @@ type AddToCartButtonProps = {
   variantKey?: string;
   disabled?: boolean;
   label?: string;
+  disabledLabel?: string;
   className?: string;
   analyticsItem?: GoogleAnalyticsItem;
   analyticsValue?: number;
@@ -20,6 +21,7 @@ export function AddToCartButton({
   variantKey,
   disabled = false,
   label = "Add to Cart",
+  disabledLabel = "Sold Out",
   className = "button button-primary",
   analyticsItem,
   analyticsValue
@@ -60,7 +62,7 @@ export function AddToCartButton({
 
   return (
     <button className={className} disabled={disabled} type="button" onClick={addToCart}>
-      {disabled ? "Sold Out" : added ? "Added to cart" : label}
+      {disabled ? disabledLabel : added ? "Added to cart" : label}
     </button>
   );
 }

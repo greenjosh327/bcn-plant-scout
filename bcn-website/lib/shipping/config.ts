@@ -37,7 +37,7 @@ export const DEFAULT_PACKAGE_PRESETS: ShippingPackagePreset[] = [
     width_in: 4,
     height_in: 0.25,
     empty_weight_oz: 1,
-    maximum_weight_oz: 1,
+    maximum_weight_oz: 3.5,
     allowed_shipping_classes: ["seed_envelope"],
     active: true,
     sort_order: 10

@@ -15,6 +15,12 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       {
+        source: "/shop",
+        has: [{ type: "host", value: "(?:(?:www\\.)?basecampnorthpa\\.com|shop\\.basecampnorthpa\\.com)" }],
+        destination: "https://shop.basecampnorthpa.com/",
+        permanent: true
+      },
+      {
         source: "/:path*",
         has: [{ type: "host", value: "www.basecampnorthpa.com" }],
         destination: "https://basecampnorthpa.com/:path*",

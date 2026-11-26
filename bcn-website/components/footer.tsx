@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import { shopPolicyLinks, shopPolicyUrl } from "@/lib/shop-policies";
 
 export function Footer() {
   return (
@@ -35,6 +36,9 @@ export function Footer() {
           <Link href="/contact">Contact</Link>
         </div>
       </div>
+      <nav aria-label="Shop policies and contact" className="container flex flex-wrap gap-x-6 gap-y-1 border-t border-white/20 py-5 text-sm">
+        {shopPolicyLinks.map(link => <Link key={link.path} href={shopPolicyUrl(link.path)} className="inline-flex min-h-11 items-center font-bold underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4">{link.label}</Link>)}
+      </nav>
     </footer>
   );
 }

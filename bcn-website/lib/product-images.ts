@@ -5,7 +5,7 @@ export const DEFAULT_PRODUCT_IMAGE_URL = "/images/scout-seedling-tray.webp";
 type ProductImageOwner = Pick<Product, "name" | "category" | "images" | "imageDetails">;
 
 export function getProductImages(product: ProductImageOwner): ProductImage[] {
-  const imageDetails = product.imageDetails?.filter((image) => image.url.trim()) ?? [];
+  const imageDetails = product.imageDetails?.filter((image) => usableProductImage(image.url)) ?? [];
   if (imageDetails.length > 0) {
     return imageDetails.map((image, index) => ({
       ...image,
@@ -13,7 +13,7 @@ export function getProductImages(product: ProductImageOwner): ProductImage[] {
     }));
   }
 
-  const imageUrls = product.images.filter((image) => image.trim());
+  const imageUrls = product.images.filter(usableProductImage);
   if (imageUrls.length > 0) {
     return imageUrls.map((url, index) => ({
       url,
@@ -64,4 +64,9 @@ function buildContextualAltText(name: string, category: ProductCategory) {
 
 function cleanAltText(value: string | null | undefined) {
   return value?.replace(/\s+/g, " ").trim() ?? "";
+}
+
+// Store-wide promotions and the old sample seedling tray are not product photos.
+function usableProductImage(url: string) {
+  return Boolean(url.trim()) && !/promotions?\/|milkweed-giveaway|scout-seedling-tray/i.test(url);
 }

@@ -1,0 +1,16 @@
+import { ShopPolicyLayout } from "@/components/shop-policy-layout";
+import { contactEmails, mailto } from "@/lib/contact";
+import { SHOP_POLICY_REVIEW_REQUIRED, buildShopPolicyMetadata } from "@/lib/shop-policies";
+
+export const metadata = buildShopPolicyMetadata("Terms & conditions | BCN Shop", "BCN Shop terms covering product availability, pricing, seed growing, plant care and order fulfillment.", "/terms");
+
+export default function TermsPage() {
+  return <ShopPolicyLayout title="Terms & conditions" intro="These terms apply to shopping with Base Camp North. Please review the product details and your checkout total before placing an order." draft={SHOP_POLICY_REVIEW_REQUIRED}>
+    <section><h2>Products, options and availability</h2><p>Read the product description and select the intended packet size, quantity or plant option before checkout. Availability can change, and an item in your cart is not a reservation of stock. Seed packets, mixed collections, acorns, cuttings and live plants are different products; descriptions and growing instructions should be read for the specific item.</p></section>
+    <section><h2>Prices and checkout</h2><p>Review the selected products, prices, shipping method and checkout total before paying. The shop displays U.S. dollar prices. Shipping and any applicable charges are shown during checkout. No price, stock quantity or delivery date in an advertisement should be treated as a promise that overrides the information for your actual order.</p><p>If there is a pricing or availability issue with an order, BCN will contact you to discuss a resolution. An already-paid price will not be increased without your agreement.</p></section>
+    <section><h2>Seed germination and plant care</h2><p>Germination and plant growth depend on species, seed treatment, storage, timing, soil, weather and care. Some seeds need stratification or other preparation. Follow the product-specific growing notes and care instructions; avoid assuming that every species can be planted the same way.</p><p>Growing results vary. These terms do not promise a universal germination percentage or growing result. Contact BCN about product quality or an order issue.</p></section>
+    <section><h2>Fulfillment and order issues</h2><p>BCN Shop orders are shipped. See the <a href="/shipping">shipping information</a> for tracked and untracked options, nursery shipping. Carrier estimates are not guaranteed delivery dates. If an order is delayed, incorrect, damaged or missing, contact BCN for assistance.</p><p>Read the <a href="/returns">returns and refunds policy</a>. Do not ship a return to an address copied from a warehouse or online listing without coordinating with BCN.</p></section>
+    <section><h2>Privacy and contact</h2><p>The <a href="/privacy-policy">Shop privacy policy</a> describes checkout, shipping and analytics features. For order questions, email <a href={mailto(contactEmails.orders, "BCN Shop terms or order question")}>{contactEmails.orders}</a>; other BCN inboxes are on <a href="/contact">Contact BCN</a>.</p></section>
+    <section><h2>Consumer protections</h2><p>Nothing in these terms excludes rights or remedies that cannot be excluded under applicable law.</p></section>
+  </ShopPolicyLayout>;
+}

@@ -4,6 +4,8 @@ export type ProductCategory = "Plants" | "Cuttings" | "Seeds";
 export type ProductType = "standard" | "bundle";
 
 export type ProductVariation = {
+  soldOut?: boolean;
+  active?: boolean;
   id?: string;
   name: string;
   sku: string;
@@ -21,6 +23,7 @@ export type ProductImage = {
 };
 
 export type BundleComponentProduct = {
+  soldOut?: boolean;
   id: string;
   slug: string;
   name: string;
@@ -55,6 +58,8 @@ export type BundleAvailability = {
 };
 
 export type Product = {
+  soldOut?: boolean;
+  hasVariants?: boolean;
   id: string;
   slug: string;
   name: string;

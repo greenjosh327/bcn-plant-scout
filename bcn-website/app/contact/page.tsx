@@ -2,15 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { JsonLd } from "@/components/json-ld";
 import { contactEmails, mailto } from "@/lib/contact";
-import { buildPageMetadata } from "@/lib/seo";
 import { buildBreadcrumbList } from "@/lib/structured-data";
+import { buildShopPolicyMetadata } from "@/lib/shop-policies";
 
-export const metadata: Metadata = buildPageMetadata({
-  title: "Contact Base Camp North",
-  description:
-    "Contact Base Camp North about nursery products, tree seeds, orders, shipping, or BCN Plant Scout app support.",
-  path: "/contact"
-});
+export const metadata: Metadata = buildShopPolicyMetadata("Contact Base Camp North", "Contact Base Camp North about nursery products, tree seeds, orders, shipping, or BCN Plant Scout app support.", "/contact", false);
 
 type ContactOption = {
   eyebrow: string;
@@ -26,7 +21,7 @@ const contactOptions: ContactOption[] = [
     eyebrow: "General contact",
     title: "General questions",
     description:
-      "Use this for general Base Camp North questions, website notes, local pickup coordination before an order, or anything that does not fit another box.",
+      "Use this for general Base Camp North questions, website notes, shipping questions before an order, or anything that does not fit another box.",
     email: contactEmails.general,
     subject: "General Base Camp North question",
     action: "Email General Contact"
@@ -44,7 +39,7 @@ const contactOptions: ContactOption[] = [
     eyebrow: "Orders and shipping",
     title: "Existing order help",
     description:
-      "Use this for order confirmations, shipping questions, tracking, pickup changes, or a question about something you already ordered.",
+      "Use this for order confirmations, shipping questions, tracking, delivery changes, or a question about something you already ordered.",
     email: contactEmails.orders,
     subject: "Order or shipping question",
     action: "Email Orders"
@@ -78,6 +73,8 @@ export default function ContactPage() {
             option right now while the shop, shipping, and Plant Scout pieces are being tightened up.
           </p>
           <div className="mt-6 flex flex-wrap gap-3">
+            <Link className="button button-secondary" href="/shipping">Shipping information</Link>
+            <Link className="button button-secondary" href="/returns">Returns and refunds</Link>
             <Link className="button button-secondary" href="/shop">
               Browse Shop
             </Link>
@@ -87,11 +84,11 @@ export default function ContactPage() {
           </div>
 
           <div className="mt-8 field-card p-5">
-            <p className="text-xs font-black uppercase tracking-[0.18em] text-stone">Pickup and visits</p>
-            <h2 className="mt-2 text-2xl font-black text-pine">Local pickup is by appointment.</h2>
+            <p className="text-xs font-black uppercase tracking-[0.18em] text-stone">Orders and shipping</p>
+            <h2 className="mt-2 text-2xl font-black text-pine">BCN Shop orders are shipped.</h2>
             <p className="mt-3 leading-7 text-ink/75">
-              For plant pickup, order changes, or seasonal availability, email first so the right items can be
-              confirmed before you drive over.
+              For shipping questions, order changes, or seasonal availability, email us so the right details can be
+              confirmed before you order.
             </p>
           </div>
         </div>

@@ -1,11 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_SHIPPING_SETTINGS } from "../lib/shipping/config";
+import { DEFAULT_SHIPPING_SETTINGS, DEFAULT_PACKAGE_PRESETS } from "../lib/shipping/config";
 import { buildPackagePlan } from "../lib/shipping/package-builder";
 import { evaluateShippingRules, getCheckoutShippingOptions } from "../lib/shipping/rules";
 import type { ShippingCartItem, ShippingClass, ShippingPackagePreset } from "../lib/shipping/types";
 
 const presets: ShippingPackagePreset[] = [
+  DEFAULT_PACKAGE_PRESETS.find(p=>p.code==="small_padded_mailer")!,
   {
     id: "preset_seed_envelope_4x6",
     name: "Seed Envelope",
@@ -108,13 +109,14 @@ describe("BCN shipping rules and package planning", () => {
     assert.ok(rules.availableMethods.some((option) => option.methodCode === "usps_ground_advantage"));
   });
 
-  it("allows pickup but blocks shipping checkout for pickup-only items", () => {
+  it("blocks both pickup and shipping checkout for non-shippable items", () => {
     const { plan, rules } = evaluate([
       item({ shippingClass: "oversized_pickup_only", shippingEnabled: false, localPickupEnabled: true, packedWeightOz: null, preferredPackageId: "" })
     ]);
 
     assert.equal(plan.packages.length, 0);
-    assert.equal(rules.localPickupEligible, true);
+    assert.equal(rules.localPickupEligible, false);
+    assert.ok(!rules.availableMethods.some(o=>o.methodCode==="local_pickup"));
     assert.equal(getCheckoutShippingOptions(rules).length, 0);
   });
 

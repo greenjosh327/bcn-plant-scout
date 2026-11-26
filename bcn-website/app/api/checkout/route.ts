@@ -5,7 +5,9 @@ import { getSupabaseServiceClient } from "@/lib/supabase-service";
 import { buildPackagePlan } from "@/lib/shipping/package-builder";
 import { CheckoutCartError, buildCheckoutCart, type CheckoutCart } from "@/lib/shipping/checkout-cart";
 import { getShippingRuntimeConfig } from "@/lib/shipping/server";
-import { buildShippingQuoteDraft, ShippingQuoteError } from "@/lib/shipping/quote-builder";
+import { ShippingQuoteError } from "@/lib/shipping/quote-builder";
+import {SHIPPING_ONLY_MESSAGE,validShippingAddress,isPhysicalShippingOption} from "@/lib/shipping/shipping-only";
+import {evaluateShippingRules} from "@/lib/shipping/rules";
 import { createShippingQuoteFingerprint } from "@/lib/shipping/fingerprint";
 import { normalizeShippingAddress, shippingAddressEquals, type ShippingAddressInput } from "@/lib/shipping/address";
 import type { ShippingPackagePreset, ShippingQuoteOption, ShippingQuoteRecord, ShippingSettings } from "@/lib/shipping/types";
@@ -82,6 +84,7 @@ async function reserveShippingQuote(input: {
   }
 
   const requestedAddress = normalizeShippingAddress(input.body.destinationAddress);
+  if(!validShippingAddress(requestedAddress))throw new ShippingQuoteError("Enter a valid U.S. shipping address before checkout.");
   const supabase = getSupabaseServiceClient();
   const { data: row, error } = await supabase
     .from("shipping_quotes")
@@ -102,7 +105,7 @@ async function reserveShippingQuote(input: {
     throw new ShippingQuoteError("Shipping quote has already been used. Please get a new quote.");
   }
 
-  if (new Date(quote.expires_at).getTime() <= Date.now()) {
+  if (!Number.isFinite(Date.parse(quote.expires_at)) || new Date(quote.expires_at).getTime() <= Date.now()) {
     throw new ShippingQuoteError("Shipping quote expired. Please get a new quote.");
   }
 
@@ -111,6 +114,7 @@ async function reserveShippingQuote(input: {
   }
 
   const packagePlan = buildPackagePlan(input.cart.shippingItems, input.runtimeConfig.packagePresets, input.runtimeConfig.settings);
+  if(packagePlan.errors.length||!validShippingAddress(normalizeShippingAddress(quote.destination_address as ShippingAddressInput))||quote.address_validation_status==='invalid'||quote.address_validation_status==='not_required')throw new ShippingQuoteError("Get a valid shipping quote before checkout.");
   const fingerprint = createShippingQuoteFingerprint({
     shippingItems: input.cart.shippingItems,
     packagePlan,
@@ -125,6 +129,8 @@ async function reserveShippingQuote(input: {
   if (!selectedOption) {
     throw new ShippingQuoteError("Selected shipping option is no longer available. Please get a new quote.");
   }
+  const rules=evaluateShippingRules(input.cart.shippingItems,packagePlan,input.runtimeConfig.settings,input.cart.subtotalCents);
+  if(!isPhysicalShippingOption(selectedOption,packagePlan.packages.length)||!rules.availableMethods.some(o=>o.methodCode===selectedOption.methodCode))throw new ShippingQuoteError("Selected shipping method is not supported. Get a new shipping quote.");
 
   if (selectedOption.requiresUntrackedAcknowledgement && !input.body.untrackedShippingAcknowledged) {
     throw new ShippingQuoteError("Please acknowledge that Economy Seed Mail does not include tracking.");
@@ -195,25 +201,6 @@ async function attachStripeSessionToQuote(quoteId: string, stripeSessionId: stri
   }
 }
 
-async function getPickupOrDigitalOption(input: {
-  cart: CheckoutCart;
-  fulfillment: "pickup" | "shipping";
-  email?: string;
-  runtimeConfig: RuntimeConfig;
-}) {
-  const draft = await buildShippingQuoteDraft({
-    cart: input.cart,
-    fulfillment: input.fulfillment,
-    email: input.email,
-    packagePresets: input.runtimeConfig.packagePresets,
-    settings: input.runtimeConfig.settings
-  });
-
-  const option = draft.availableOptions[0];
-  if (!option) throw new ShippingQuoteError("No checkout option is available for this cart.");
-  return option;
-}
-
 export async function POST(request: Request) {
   let body: CheckoutRequest;
   try {
@@ -221,6 +208,7 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json({ error: "Checkout request was not valid JSON." }, { status: 400 });
   }
+  if(!body||body.fulfillment!=="shipping")return NextResponse.json({error:SHIPPING_ONLY_MESSAGE},{status:400});
 
   const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
   if (!stripeSecretKey) {
@@ -233,7 +221,7 @@ export async function POST(request: Request) {
 
   let cart: CheckoutCart;
   let runtimeConfig: RuntimeConfig;
-  let fulfillment: "pickup" | "shipping" = body.fulfillment === "shipping" ? "shipping" : "pickup";
+  const fulfillment = "shipping";
   let shippingOptions: ReturnType<typeof toStripeShippingOption>[] | undefined;
   let shippingMetadata: Record<string, string> = {};
   let reservedShippingQuoteId: string | null = null;
@@ -244,21 +232,10 @@ export async function POST(request: Request) {
       getShippingRuntimeConfig()
     ]);
 
-    if (fulfillment === "shipping") {
       const reserved = await reserveShippingQuote({ body, cart, runtimeConfig });
       reservedShippingQuoteId = reserved.quote.id;
       shippingOptions = [toStripeShippingOption(reserved.option)];
       shippingMetadata = metadataFromQuoteOption(reserved.option, reserved.quote);
-    } else {
-      const option = await getPickupOrDigitalOption({
-        cart,
-        fulfillment,
-        email: body.email,
-        runtimeConfig
-      });
-      fulfillment = option.methodCode === "digital_delivery" ? "pickup" : fulfillment;
-      shippingMetadata = metadataFromQuoteOption(option);
-    }
   } catch (error) {
     if (error instanceof CheckoutCartError || error instanceof ShippingQuoteError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
@@ -280,7 +257,7 @@ export async function POST(request: Request) {
       automatic_tax: { enabled: true },
       allow_promotion_codes: true,
       billing_address_collection: "auto",
-      shipping_address_collection: fulfillment === "shipping" ? { allowed_countries: ["US"] } : undefined,
+      shipping_address_collection: { allowed_countries: ["US"] },
       shipping_options: shippingOptions,
       line_items: cart.items.map((item) => ({
         quantity: item.quantity,
@@ -302,6 +279,7 @@ export async function POST(request: Request) {
       })),
       metadata: {
         fulfillment,
+        checkout_policy: "shipping_only_v1",
         source: "bcn-website",
         product_ids: cart.items.map((item) => item.product.id).join(","),
         ...shippingMetadata

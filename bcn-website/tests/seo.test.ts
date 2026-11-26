@@ -49,12 +49,17 @@ function product(overrides: Partial<Product> = {}): Product {
 test("canonical URLs ignore query strings and normalize to the production origin", () => {
   assert.equal(
     buildCanonicalUrl("/shop?category=Seeds&sort=price-low"),
-    "https://basecampnorthpa.com/shop"
+    "https://shop.basecampnorthpa.com/"
   );
   assert.equal(
     buildCanonicalUrl("https://www.example.com/shop/product/test-product?utm=test"),
-    "https://basecampnorthpa.com/shop/product/test-product"
+    "https://shop.basecampnorthpa.com/shop/product/test-product"
   );
+  assert.equal(buildCanonicalUrl("/articles/test?utm=1"), "https://basecampnorthpa.com/articles/test");
+  assert.equal(buildCanonicalUrl("/shopping"), "https://basecampnorthpa.com/shopping");
+  for (const path of ["/shipping", "/returns", "/privacy-policy", "/terms", "/contact"]) {
+    assert.equal(buildCanonicalUrl(path), `https://shop.basecampnorthpa.com${path}`);
+  }
 });
 
 test("meta descriptions remove markup, whitespace, and avoid mid-word truncation", () => {
@@ -82,8 +87,8 @@ test("product metadata uses product-specific text, canonical URL, and image alt 
   const images = openGraph.images as Array<Record<string, unknown>>;
 
   assert.equal(metadata.title, "Prairifire Crabapple Seeds");
-  assert.equal((metadata.alternates as Record<string, string>).canonical, "https://basecampnorthpa.com/shop/product/prairifire-crabapple-seeds");
-  assert.equal(openGraph.url, "https://basecampnorthpa.com/shop/product/prairifire-crabapple-seeds");
+  assert.equal((metadata.alternates as Record<string, string>).canonical, "https://shop.basecampnorthpa.com/shop/product/prairifire-crabapple-seeds");
+  assert.equal(openGraph.url, "https://shop.basecampnorthpa.com/shop/product/prairifire-crabapple-seeds");
   assert.equal(images[0].url, "https://basecampnorthpa.com/images/scout-nut-pile.webp");
   assert.equal(images[0].alt, "Prairifire Crabapple seed packet");
 });

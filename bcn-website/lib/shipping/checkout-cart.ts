@@ -3,6 +3,7 @@ import { getVariationKey, normalizeCartLines, type CartLine } from "../cart";
 import { getProductAvailableInventory, validateCartInventory } from "../inventory";
 import type { Product, ProductVariation } from "../types";
 import { productToShippingCartItem } from "./cart-items";
+import {shippingOnlyCartError} from './shipping-only';
 import type { ShippingCartItem } from "./types";
 
 export class CheckoutCartError extends Error {
@@ -37,12 +38,13 @@ export async function buildCheckoutCart(rawLines: CartLine[]): Promise<CheckoutC
     throw new CheckoutCartError("Your cart is empty.");
   }
 
-  const products = await getCatalogProducts();
+  const products = await getCatalogProducts({ strict: true });
   const items = lines.map((line) => {
     const product = products.find((item) => item.id === line.productId);
     if (!product) return null;
     const variant = product.variations?.find((option) => getVariationKey(option) === line.variantKey);
-    if (product.variations && product.variations.length > 0 && !variant) return null;
+    if ((product.hasVariants || (product.variations?.length ?? 0) > 0) && !variant) return null;
+    if (line.variantKey && !variant) return null;
     const inventory = getProductAvailableInventory(product, variant);
     const price = variant?.price ?? product.price;
     const quantity = Math.max(1, Number(line.quantity) || 1);
@@ -61,6 +63,9 @@ export async function buildCheckoutCart(rawLines: CartLine[]): Promise<CheckoutC
   }
 
   const checkoutItems = items as CheckoutCartItem[];
+  const shippingItems=checkoutItems.map(item=>productToShippingCartItem(item.product,item.quantity,item.variantKey));
+  const shippingError=shippingOnlyCartError(shippingItems);
+  if(shippingError)throw new CheckoutCartError(shippingError);
   const inventoryValidation = validateCartInventory(checkoutItems);
   if (!inventoryValidation.valid) {
     throw new CheckoutCartError(inventoryValidation.errors[0] ?? "One or more cart items are no longer available.");
@@ -69,7 +74,7 @@ export async function buildCheckoutCart(rawLines: CartLine[]): Promise<CheckoutC
   return {
     lines,
     items: checkoutItems,
-    shippingItems: checkoutItems.map((item) => productToShippingCartItem(item.product, item.quantity, item.variantKey)),
+    shippingItems,
     subtotalCents: checkoutItems.reduce((sum, item) => sum + Math.round(item.price * 100) * item.quantity, 0)
   };
 }

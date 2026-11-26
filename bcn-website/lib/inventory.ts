@@ -4,7 +4,7 @@ export const SEED_PACK_SIZE = 25;
 
 type InventoryProduct = Pick<
   Product,
-  "id" | "name" | "category" | "inventory" | "productType" | "bundleComponents" | "bundleAvailability"
+  "id" | "name" | "category" | "inventory" | "productType" | "bundleComponents" | "bundleAvailability" | "soldOut"
 >;
 
 export type CartInventoryItem = {
@@ -42,7 +42,8 @@ export function getVariantPacksConsumed(variant?: Pick<ProductVariation, "name" 
   return positiveInteger(variant.packsConsumed, inferPacksConsumedFromName(variant.name));
 }
 
-export function getVariantAvailableInventory(product: Pick<Product, "category" | "inventory">, variant: ProductVariation) {
+export function getVariantAvailableInventory(product: Pick<Product, "category" | "inventory" | "soldOut">, variant: ProductVariation) {
+  if (product.soldOut || variant.soldOut || variant.active === false) return 0;
   if (product.category === "Seeds") {
     return Math.floor(Math.max(0, Number(product.inventory) || 0) / getVariantPacksConsumed(variant));
   }
@@ -53,6 +54,7 @@ export function getVariantAvailableInventory(product: Pick<Product, "category" |
 export function getComponentAvailableInventory(component: BundleComponent) {
   const product = component.componentProduct;
   if (!product) return 0;
+  if (product.soldOut || component.componentVariant?.soldOut || component.componentVariant?.active === false || (component.componentVariantId && !component.componentVariant)) return 0;
 
   if (component.componentVariant && product.category !== "Seeds") {
     return Math.max(0, Number(component.componentVariant.inventory) || 0);
@@ -83,8 +85,9 @@ export function calculateBundleAvailability(components: BundleComponent[] | unde
 }
 
 export function getProductAvailableInventory(product: InventoryProduct, variant?: ProductVariation) {
+  if (product.soldOut || variant?.soldOut || variant?.active === false) return 0;
   if (product.productType === "bundle") {
-    return product.bundleAvailability?.available ?? calculateBundleAvailability(product.bundleComponents).available;
+    return calculateBundleAvailability(product.bundleComponents).available;
   }
 
   if (variant) {
@@ -112,6 +115,8 @@ function addRequirement(
 }
 
 export function validateCartInventory(items: CartInventoryItem[]): CartInventoryValidation {
+  const unavailable = items.filter(item => item.product.soldOut || item.variant?.soldOut || item.variant?.active === false || (item.product.productType === "bundle" && !item.product.bundleComponents?.length));
+  if (unavailable.length) return { valid: false, requirements: [], errors: unavailable.map(item => `${item.product.name} is sold out.`) };
   const requirements = new Map<string, CartInventoryValidation["requirements"][number]>();
 
   for (const item of items) {

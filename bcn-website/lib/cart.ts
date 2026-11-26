@@ -15,6 +15,8 @@ export type CartProduct = Pick<
   | "category"
   | "price"
   | "inventory"
+  | "soldOut"
+  | "hasVariants"
   | "productType"
   | "bundleComponents"
   | "bundleAvailability"

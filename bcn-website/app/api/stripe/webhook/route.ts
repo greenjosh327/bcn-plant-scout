@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
+import {orderFulfillmentFields} from "@/lib/shipping/shipping-only";
 import { getSupabaseServiceClient } from "@/lib/supabase-service";
 import type { ShippingQuoteOption, ShippingQuoteRecord } from "@/lib/shipping/types";
 
@@ -203,6 +204,7 @@ async function deductInventoryForOrder(
 }
 
 async function createOrCompleteOrder(session: Stripe.Checkout.Session, stripe: Stripe) {
+  const fulfillmentFields=orderFulfillmentFields(session.metadata);
   const supabase = getSupabaseServiceClient();
 
   const { data: existingOrder, error: existingError } = await supabase
@@ -268,8 +270,7 @@ async function createOrCompleteOrder(session: Stripe.Checkout.Session, stripe: S
         phone: session.customer_details?.phone ?? null,
         order_status: "new",
         payment_status: session.payment_status ?? "unpaid",
-        fulfillment_type: session.metadata?.fulfillment === "shipping" ? "shipping" : "pickup",
-        pickup_location: session.metadata?.fulfillment === "shipping" ? null : "Base Camp North local pickup",
+        ...fulfillmentFields,
         shipping_address: hasKeys(stripeShippingAddress) ? stripeShippingAddress : shippingQuote?.destination_address ?? {},
         shipping_quote_id: shippingQuote?.id ?? null,
         shipping_method_code: selectedShippingOption?.methodCode ?? session.metadata?.shipping_method_code ?? null,

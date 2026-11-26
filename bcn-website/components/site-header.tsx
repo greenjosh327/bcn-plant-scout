@@ -1,14 +1,15 @@
 import Link from "next/link";
 import Image from "next/image";
 import { CartLink } from "@/components/cart-link";
+import {BCN_MAIN_ORIGIN,BCN_SHOP_ORIGIN} from "@/lib/storefront";
 
 const navItems = [
-  ["Shop", "/shop"],
+  ["Shop", `${BCN_SHOP_ORIGIN}/`],
   ["Scout App", "https://scout.basecampnorthpa.com"],
   ["Weekly Giveaway", "/plant-scout-challenge"],
-  ["Articles", "/articles"],
-  ["About", "/about"],
-  ["Contact", "/contact"]
+  ["Articles", `${BCN_MAIN_ORIGIN}/articles`],
+  ["About", `${BCN_MAIN_ORIGIN}/about`],
+  ["Contact", `${BCN_SHOP_ORIGIN}/contact`]
 ];
 
 export function SiteHeader() {
@@ -43,7 +44,7 @@ export function SiteHeader() {
         </nav>
         <CartLink />
       </div>
-      <nav aria-label="Mobile navigation" className="container flex items-center justify-between gap-2 text-sm font-bold text-pine md:hidden"><a href="/shop" className="inline-flex min-h-11 items-center hover:text-rust">Shop</a><a href="/plant-scout-challenge" className="inline-flex min-h-11 items-center hover:text-rust">Weekly Giveaway</a><details className="relative"><summary className="flex min-h-11 cursor-pointer items-center px-2">Menu</summary><div className="absolute right-0 z-20 mt-1 w-48 rounded-md border border-pine/15 bg-[#f8faf3] p-2 shadow-lg">{navItems.filter(([,href]) => href !== "/shop" && href !== "/plant-scout-challenge").map(([label,href]) => <Link key={href} href={href} className="flex min-h-11 items-center rounded px-3 hover:bg-sage/40">{label}</Link>)}</div></details></nav>
+      <nav aria-label="Mobile navigation" className="container flex items-center justify-between gap-2 text-sm font-bold text-pine md:hidden"><a href={`${BCN_SHOP_ORIGIN}/`} className="inline-flex min-h-11 items-center hover:text-rust">Shop</a><a href="/plant-scout-challenge" className="inline-flex min-h-11 items-center hover:text-rust">Weekly Giveaway</a><details className="relative"><summary className="flex min-h-11 cursor-pointer items-center px-2">Menu</summary><div className="absolute right-0 z-20 mt-1 w-48 rounded-md border border-pine/15 bg-[#f8faf3] p-2 shadow-lg">{navItems.filter(([label]) => label !== "Shop" && label !== "Weekly Giveaway").map(([label,href]) => <Link key={href} href={href} className="flex min-h-11 items-center rounded px-3 hover:bg-sage/40">{label}</Link>)}</div></details></nav>
     </header>
   );
 }

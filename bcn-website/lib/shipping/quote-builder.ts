@@ -1,11 +1,11 @@
+import {SHIPPING_ONLY_MESSAGE,shippingOnlyCartError,validShippingAddress} from "./shipping-only";
 import { buildPackagePlan } from "./package-builder";
 import {
   evaluateShippingRules,
-  getPickupBlockMessage,
   getShippingBlockMessage,
   getShippingExtras
 } from "./rules";
-import { normalizeShippingAddress, isCompleteShippingAddress, type ShippingAddressInput } from "./address";
+import { normalizeShippingAddress, type ShippingAddressInput } from "./address";
 import { createShippingQuoteFingerprint } from "./fingerprint";
 import { getShippoQuoteRates, type LiveShippingRate, type ShippoQuoteResult } from "./shippo-provider";
 import type { CheckoutCart } from "./checkout-cart";
@@ -155,7 +155,10 @@ export async function buildShippingQuoteDraft(input: {
   settings: ShippingSettings;
   now?: Date;
 }): Promise<ShippingQuoteDraft> {
-  const fulfillment = input.fulfillment === "shipping" ? "shipping" : "pickup";
+  if(input.fulfillment!=="shipping")throw new ShippingQuoteError(SHIPPING_ONLY_MESSAGE);
+  const cartError=shippingOnlyCartError(input.cart.shippingItems);
+  if(cartError)throw new ShippingQuoteError(cartError);
+  const fulfillment = "shipping";
   const now = input.now ?? new Date();
   const expiresAt = new Date(now.getTime() + input.settings.quoteExpirationMinutes * 60 * 1000).toISOString();
   const destinationAddress = normalizeShippingAddress(input.destinationAddress);
@@ -164,55 +167,7 @@ export async function buildShippingQuoteDraft(input: {
   const hasPhysicalShipping = rules.hasPhysicalItems && !rules.digitalOnly;
   const messages: string[] = [];
 
-  if (rules.digitalOnly) {
-    const option = rules.availableMethods.find((method) => method.methodCode === "digital_delivery");
-    const quoteOption = option ? quoteOptionFromMethod(option) : null;
-    if (!quoteOption) throw new ShippingQuoteError("Digital delivery is not available for this cart.");
-
-    return {
-      cartFingerprint: createShippingQuoteFingerprint({
-        shippingItems: input.cart.shippingItems,
-        packagePlan: packagePlanResult,
-        destinationAddress: {}
-      }),
-      customerEmail: customerEmail(input.email),
-      destinationAddress,
-      validatedAddress: {},
-      addressValidationStatus: "not_required",
-      packagePlan: packagePlanResult.packages,
-      availableOptions: [quoteOption],
-      provider: quoteOption.provider,
-      expiresAt,
-      messages
-    };
-  }
-
-  if (fulfillment === "pickup") {
-    const pickupError = getPickupBlockMessage(rules);
-    if (pickupError) throw new ShippingQuoteError(pickupError);
-    const option = rules.availableMethods.find((method) => method.methodCode === "local_pickup");
-    const quoteOption = option ? quoteOptionFromMethod(option) : null;
-    if (!quoteOption) throw new ShippingQuoteError("Local pickup is not available for this cart.");
-
-    return {
-      cartFingerprint: createShippingQuoteFingerprint({
-        shippingItems: input.cart.shippingItems,
-        packagePlan: packagePlanResult,
-        destinationAddress: {}
-      }),
-      customerEmail: customerEmail(input.email),
-      destinationAddress,
-      validatedAddress: {},
-      addressValidationStatus: "not_required",
-      packagePlan: packagePlanResult.packages,
-      availableOptions: [quoteOption],
-      provider: quoteOption.provider,
-      expiresAt,
-      messages
-    };
-  }
-
-  if (!isCompleteShippingAddress(destinationAddress)) {
+  if (!validShippingAddress(destinationAddress)) {
     throw new ShippingQuoteError("Enter a complete shipping address before requesting shipping options.");
   }
 

@@ -34,7 +34,11 @@ function getPreset(item: ShippingCartItem, presets: ShippingPackagePreset[]) {
 }
 
 function findSeedEnvelopePreset(presets: ShippingPackagePreset[]) {
-  return presets.find((preset) => preset.code === "seed_envelope_4x6" && preset.active) ?? presets.find((preset) => preset.allowed_shipping_classes.includes("seed_envelope"));
+  return presets.find((preset) => preset.code === "seed_envelope_4x6" && preset.active);
+}
+
+function trackedSeedPreset(presets: ShippingPackagePreset[]) {
+  return presets.find(p => p.active && p.code === "small_padded_mailer" && p.allowed_shipping_classes.includes("seed_envelope"));
 }
 
 function resolveTemplate(item: ShippingCartItem, presets: ShippingPackagePreset[], errors: string[]): PackageTemplate | null {
@@ -155,7 +159,12 @@ export function buildPackagePlan(
       continue;
     }
 
-    const template = resolveTemplate(item, presets, errors);
+    const trackedPreset = item.shippingClass === "seed_envelope" && item.packedWeightOz > settings.maxEconomyEnvelopeWeightOz ? trackedSeedPreset(presets) : undefined;
+    if (item.shippingClass === "seed_envelope" && item.packedWeightOz > settings.maxEconomyEnvelopeWeightOz && !trackedPreset) {
+      errors.push("Tracked seed shipping needs an active padded mailer preset.");
+      continue;
+    }
+    const template = resolveTemplate(trackedPreset ? { ...item, preferredPackageId: trackedPreset.id } : item, presets, errors);
     if (!template) continue;
 
     const chunkSize = item.shipsAlone ? 1 : Math.max(1, item.maxQuantityPerPackage || 1);
@@ -171,9 +180,12 @@ export function buildPackagePlan(
   }
 
   if (seedEnvelopeItems.length > 0) {
-    const preset = findSeedEnvelopePreset(presets);
+    const totalWeight = seedEnvelopeItems.reduce((sum, item) => sum + item.packedWeightOz! * item.quantity, 0);
+    const totalQuantity = seedEnvelopeItems.reduce((sum, item) => sum + item.quantity, 0);
+    const needsTrackedMailer = totalWeight > settings.maxEconomyEnvelopeWeightOz || totalQuantity > settings.maxSeedPacketsPerEconomyEnvelope;
+    const preset = needsTrackedMailer ? trackedSeedPreset(presets) : findSeedEnvelopePreset(presets);
     if (!preset) {
-      errors.push("Seed envelope shipping needs an active Seed Envelope package preset.");
+      errors.push(needsTrackedMailer ? "Tracked seed shipping needs an active padded mailer preset." : "Seed envelope shipping needs an active Seed Envelope package preset.");
     } else {
       const template: PackageTemplate = {
         presetId: preset.id,
@@ -181,9 +193,13 @@ export function buildPackagePlan(
         lengthIn: Number(preset.length_in),
         widthIn: Number(preset.width_in),
         heightIn: Number(preset.height_in),
-        emptyWeightOz: Number(preset.empty_weight_oz) || 1,
-        maximumWeightOz: Number(preset.maximum_weight_oz) || settings.maxEconomyEnvelopeWeightOz
+        emptyWeightOz: Number(preset.empty_weight_oz),
+        maximumWeightOz: Number(preset.maximum_weight_oz)
       };
+      if (![template.lengthIn,template.widthIn,template.heightIn,template.maximumWeightOz].every(value=>Number.isFinite(value)&&value!>0)||!Number.isFinite(template.emptyWeightOz)||template.emptyWeightOz<0) {
+        errors.push("Seed shipping package measurements are invalid.");
+        return {packages,ignoredDigitalItems,pickupOnlyItems,errors};
+      }
       let currentItems: ShippingPackageItem[] = [];
       let currentQuantity = 0;
       let currentWeight = 0;
@@ -205,7 +221,8 @@ export function buildPackagePlan(
           const nextQuantity = currentQuantity + 1;
           const nextWeight = currentWeight + (item.packedWeightOz ?? 0);
           const exceedsEnvelopeQuantity = nextQuantity > settings.maxSeedPacketsPerEconomyEnvelope || nextQuantity > maxQuantity;
-          const exceedsEnvelopeWeight = nextWeight > settings.maxEconomyEnvelopeWeightOz;
+          const nextPackageWeight = needsTrackedMailer ? nextWeight + template.emptyWeightOz : Math.max(nextWeight,template.emptyWeightOz,1);
+          const exceedsEnvelopeWeight = nextPackageWeight > template.maximumWeightOz!;
           if (currentItems.length > 0 && (exceedsEnvelopeQuantity || exceedsEnvelopeWeight)) {
             flushSeedPackage();
           }

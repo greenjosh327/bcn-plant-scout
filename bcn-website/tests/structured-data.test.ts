@@ -127,8 +127,8 @@ test("contact points expose only public customer-facing email addresses", () => 
 test("product entity uses the canonical product URL, clean description, and public image", () => {
   const entity = buildProductEntity(product({ slug: "prairifire-crabapple-seeds" })) as Record<string, unknown>;
 
-  assert.equal(entity["@id"], "https://basecampnorthpa.com/shop/product/prairifire-crabapple-seeds#product");
-  assert.equal(entity.url, "https://basecampnorthpa.com/shop/product/prairifire-crabapple-seeds");
+  assert.equal(entity["@id"], "https://shop.basecampnorthpa.com/shop/product/prairifire-crabapple-seeds#product");
+  assert.equal(entity.url, "https://shop.basecampnorthpa.com/shop/product/prairifire-crabapple-seeds");
   assert.doesNotMatch(String(entity.description), /<strong>/);
   assert.deepEqual(entity.image, ["https://basecampnorthpa.com/images/scout-nut-pile.webp"]);
   assert.equal((entity.brand as Record<string, string>).name, "Base Camp North");
@@ -218,7 +218,7 @@ test("breadcrumb schema uses correct positions and canonical URLs", () => {
   assert.equal(items[0].position, 1);
   assert.equal(items[0].item, "https://basecampnorthpa.com/");
   assert.equal(items[2].position, 3);
-  assert.equal(items[2].item, "https://basecampnorthpa.com/shop/product/test-product");
+  assert.equal(items[2].item, "https://shop.basecampnorthpa.com/shop/product/test-product");
 });
 
 test("serialized product schema contains no undefined values or internal database IDs", () => {

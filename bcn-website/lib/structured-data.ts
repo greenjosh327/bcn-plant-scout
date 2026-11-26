@@ -1,3 +1,6 @@
+import { getVariationKey } from "./cart";
+import { getProductAvailableInventory } from "./inventory";
+import {BCN_SHOP_ORIGIN} from "./storefront";
 import { contactEmails } from "./contact";
 import type { FieldArticle } from "./articles";
 import { getProductImages } from "./product-images";
@@ -60,6 +63,15 @@ export function buildHomepageStructuredData() {
   return buildStructuredDataGraph([
     buildBusinessEntity(),
     buildWebsiteEntity()
+  ]);
+}
+
+export function buildShopHomepageStructuredData(canonicalPath="/") {
+  const canonical=new URL(canonicalPath,BCN_SHOP_ORIGIN).href;
+  return buildStructuredDataGraph([
+    buildBusinessEntity(),
+    {"@type":"WebSite","@id":`${BCN_SHOP_ORIGIN}/#website`,url:`${BCN_SHOP_ORIGIN}/`,name:"BCN Shop",publisher:{"@id":organizationId}},
+    {"@type":"CollectionPage","@id":`${canonical}#collection`,url:canonical,name:"Base Camp North Shop",isPartOf:{"@id":`${BCN_SHOP_ORIGIN}/#website`}}
   ]);
 }
 
@@ -176,7 +188,6 @@ export function buildProductPageStructuredData(product: Product) {
 
 export function buildProductBreadcrumbList(product: Pick<Product, "name" | "slug">) {
   return buildBreadcrumbList([
-    { name: "Home", path: "/" },
     { name: "Shop", path: "/shop" },
     { name: product.name, path: `/shop/product/${product.slug}` }
   ]);
@@ -209,8 +220,10 @@ export function buildProductEntity(product: Product) {
 }
 
 export function buildProductOffers(product: Product) {
-  const variants = product.variations?.filter((variant) => isValidPrice(variant.price)) ?? [];
+  if((product.shippingEnabled??product.ships)===false||product.shippingClass==='oversized_pickup_only'||product.shippingConfigurationComplete===false)return undefined;
+  const variants = product.variations?.filter((variant) => variant.active !== false && isValidPrice(variant.price)) ?? [];
 
+  if (product.hasVariants && !variants.length) return undefined;
   if (variants.length > 0) {
     const offers = variants.map((variant) => buildOffer(product, variant)).filter(Boolean);
     if (offers.length === 0) return undefined;
@@ -225,12 +238,13 @@ function buildOffer(product: Product, variation?: ProductVariation) {
   const price = variation?.price ?? product.price;
   if (!isValidPrice(price)) return null;
 
-  const inventory = variation ? variation.inventory : product.inventory;
-  const preorder = isPreorder(product, variation);
+  const rawInventory = variation && product.category !== "Seeds" ? variation.inventory : product.inventory;
+  const inventory = Number.isFinite(rawInventory) ? getProductAvailableInventory(product, variation) : Number.NaN;
+  const preorder = !product.soldOut && !variation?.soldOut && isPreorder(product, variation);
 
   return compactJsonLd({
     "@type": "Offer",
-    url: buildCanonicalUrl(`/shop/product/${product.slug}`),
+    url: buildCanonicalUrl(`/shop/product/${product.slug}`) + (variation ? `?variant=${encodeURIComponent(getVariationKey(variation))}` : ""),
     name: variation ? cleanStructuredText(variation.name, 120) : undefined,
     sku: cleanStructuredText(variation?.sku, 80),
     priceCurrency: USD,
