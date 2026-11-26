@@ -119,6 +119,7 @@ export type Product = {
   ships: boolean;
   tags: string[];
   variations?: ProductVariation[];
+  // Historical import provenance only; never drives channel inventory or network calls.
   source?: "manual" | "square" | "etsy";
   createdAt: string;
   updatedAt: string;

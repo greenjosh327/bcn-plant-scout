@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { AdminEtsyDashboard } from "@/components/admin-etsy-dashboard";
+
 import { GiveawayAnalytics } from "@/components/giveaway-analytics";
 import { buildAdminSessionHandoffUrl } from "@/lib/admin-session-handoff";
 import type { AnalyticsSummary } from "@/lib/analytics/admin-summary";
@@ -214,7 +214,7 @@ type ShopOrder = {
 };
 
 type AdminState = "checking" | "signed-out" | "not-admin" | "ready" | "missing-config";
-type AdminTab = "orders" | "catalog" | "analytics" | "etsy";
+type AdminTab = "orders" | "catalog" | "analytics";
 type CatalogFilter = "all" | "needsPhotos" | "lowStock" | "soldOut" | "hidden";
 type CatalogSort = "name" | "active";
 const PRODUCT_IMAGE_BUCKET = "product-images";
@@ -469,6 +469,7 @@ export function AdminCatalogEditor({ initialTab = "orders" }: { initialTab?: Adm
   const [search, setSearch] = useState("");
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [productActionPending, setProductActionPending] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
   const [catalogFilter, setCatalogFilter] = useState<CatalogFilter>("all");
@@ -1018,34 +1019,61 @@ export function AdminCatalogEditor({ initialTab = "orders" }: { initialTab?: Adm
     setMessage("New hidden product created. Edit it, then turn Active on when ready.");
   }
 
+  async function archiveProduct() {
+    if (!selected || !session?.access_token || productActionPending) return;
+    setProductActionPending(true);
+    try {
+      const response = await fetch(`/api/admin/products/${encodeURIComponent(selected.id)}`, {
+        method: "PATCH",
+        headers: { authorization: `Bearer ${session.access_token}`, "content-type": "application/json" },
+        body: JSON.stringify({ action: "archive" })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Product could not be archived.");
+      setProducts((current) => current.map((product) => product.id === selected.id ? { ...product, active: false } : product));
+      setForm((current) => ({ ...current, active: false }));
+      setMessage("Product archived and hidden. Stock, variants, photographs and history are preserved.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Product could not be archived.");
+    } finally {
+      setProductActionPending(false);
+    }
+  }
+
   async function deleteProduct() {
-    if (!supabase || !selected) return;
-    const confirmed = window.confirm(`Delete ${selected.name}? This removes its variants and photo rows. Existing order history stays separate.`);
-    if (!confirmed) return;
-
-    const productImages = images.filter((image) => image.product_id === selected.id);
-    const storagePaths = productImages.map((image) => image.storage_path).filter(Boolean) as string[];
-    setMessage("Deleting product...");
-
-    const { error } = await supabase.from("products").delete().eq("id", selected.id);
-    if (error) {
-      setMessage(`${error.message}. Product was not deleted. Try turning Active off if order history is connected.`);
-      return;
+    if (!selected || !session?.access_token || productActionPending) return;
+    setProductActionPending(true);
+    setMessage("Checking protected product dependencies...");
+    try {
+      const url = `/api/admin/products/${encodeURIComponent(selected.id)}`;
+      const headers = { authorization: `Bearer ${session.access_token}`, "content-type": "application/json" };
+      const preview = await fetch(url, { headers, cache: "no-store" });
+      const inspection = await preview.json();
+      if (!preview.ok) throw new Error(inspection.error || "Dependency checks failed.");
+      if (!inspection.canDelete) {
+        setMessage(inspection.blockers.map((item: { message: string; count: number }) => `${item.message} (${item.count})`).join(" ") + " Use Archive / Hide Product to preserve its history.");
+        return;
+      }
+      if (!window.confirm(`Permanently delete ${selected.name}? Its variants and photo associations will be removed. Bundle component products and stored photo files will be preserved.`)) {
+        setMessage("Deletion cancelled.");
+        return;
+      }
+      const response = await fetch(url, { method: "DELETE", headers, body: JSON.stringify({ confirmation: selected.id }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Product could not be deleted.");
+      setProducts((current) => current.filter((product) => product.id !== selected.id));
+      setVariants((current) => current.filter((variant) => variant.product_id !== selected.id));
+      setBundleComponents((current) => current.filter((component) => component.bundle_product_id !== selected.id && component.component_product_id !== selected.id));
+      setImages((current) => current.filter((image) => image.product_id !== selected.id));
+      setSelectedId((current) => current === selected.id
+        ? products.find((product) => product.id !== selected.id)?.id ?? null
+        : current);
+      setMessage("Product deleted. Component products and stored photo files were preserved.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Product could not be deleted.");
+    } finally {
+      setProductActionPending(false);
     }
-
-    if (storagePaths.length) {
-      await supabase.storage.from(PRODUCT_IMAGE_BUCKET).remove(storagePaths);
-    }
-
-    setProducts((current) => current.filter((product) => product.id !== selected.id));
-    setVariants((current) => current.filter((variant) => variant.product_id !== selected.id));
-    setBundleComponents((current) => current.filter((component) => component.bundle_product_id !== selected.id && component.component_product_id !== selected.id));
-    setImages((current) => current.filter((image) => image.product_id !== selected.id));
-    setSelectedId((current) => {
-      const remaining = products.filter((product) => product.id !== current);
-      return remaining[0]?.id ?? null;
-    });
-    setMessage("Product deleted.");
   }
 
   async function updateVariant(variant: CatalogVariant, patch: Partial<CatalogVariant>) {
@@ -1347,9 +1375,7 @@ export function AdminCatalogEditor({ initialTab = "orders" }: { initialTab?: Adm
     ? "Orders"
     : activeTab === "analytics"
       ? "Analytics"
-      : activeTab === "etsy"
-        ? "Etsy"
-        : "Catalog editor";
+      : "Catalog editor";
 
   return (
     <main className="container py-12">
@@ -1369,9 +1395,9 @@ export function AdminCatalogEditor({ initialTab = "orders" }: { initialTab?: Adm
         </div>
         <div className="flex flex-wrap gap-3">
           <a
-            className={`button ${activeTab === "etsy" ? "button-secondary" : "button-primary"}`}
+            className="button button-primary"
             href="/admin"
-            aria-current={activeTab === "etsy" ? undefined : "page"}
+            aria-current="page"
           >
             Shop Admin
           </a>
@@ -1379,13 +1405,6 @@ export function AdminCatalogEditor({ initialTab = "orders" }: { initialTab?: Adm
             Scout Admin
           </button>
           <a className="button button-secondary" href="/admin/challenge">Weekly Giveaway</a>
-          <a
-            className={`button ${activeTab === "etsy" ? "button-primary" : "button-secondary"}`}
-            href="/admin/etsy"
-            aria-current={activeTab === "etsy" ? "page" : undefined}
-          >
-            Etsy
-          </a>
         </div>
       </nav>
 
@@ -1408,20 +1427,12 @@ export function AdminCatalogEditor({ initialTab = "orders" }: { initialTab?: Adm
         >
           Analytics
         </button>
-        <button
-          className={`button ${activeTab === "etsy" ? "button-primary" : "button-secondary"}`}
-          onClick={() => setActiveTab("etsy")}
-        >
-          Etsy
-        </button>
       </div>
 
       {activeTab === "orders" ? (
         <AdminOrdersDashboard />
       ) : activeTab === "analytics" ? (
         <AdminAnalyticsDashboard />
-      ) : activeTab === "etsy" ? (
-        <AdminEtsyDashboard accessToken={session?.access_token ?? ""} />
       ) : (
       <div className="mt-8 grid gap-6 lg:grid-cols-[360px_1fr]">
         <aside className="field-card p-4">
@@ -1679,7 +1690,8 @@ export function AdminCatalogEditor({ initialTab = "orders" }: { initialTab?: Adm
 
               <div className="flex flex-wrap items-center gap-4">
                 <button className="button button-primary" disabled={saving} onClick={saveProduct}>{saving ? "Saving..." : "Save Product"}</button>
-                <button className="button button-secondary text-rust" onClick={deleteProduct}>Delete Product</button>
+                <button className="button button-secondary" onClick={archiveProduct} disabled={productActionPending}>Archive / Hide Product</button>
+                <button className="button button-secondary text-rust" onClick={deleteProduct} disabled={productActionPending}>Delete Product</button>
                 {message ? <p className="font-bold text-stone">{message}</p> : null}
               </div>
             </div>

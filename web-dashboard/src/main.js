@@ -17,10 +17,8 @@ const SUPPORT_URL = `${DASHBOARD_URL}/support`;
 const DELETE_ACCOUNT_URL = `${DASHBOARD_URL}/delete-account`;
 const PRIVACY_POLICY_URL = `${DASHBOARD_URL}/privacy-policy`;
 const TERMS_URL = `${DASHBOARD_URL}/terms`;
-const ETSY_SHOP_URL = "https://basecampnorthpa.etsy.com";
 const BCN_SHOP_URL = "https://shop.basecampnorthpa.com";
 const BCN_SHOP_ADMIN_URL = "https://basecampnorthpa.com/admin";
-const BCN_ETSY_ADMIN_URL = "https://basecampnorthpa.com/admin/etsy";
 const BCN_FACEBOOK_URL = "https://www.facebook.com/profile.php?id=61581856435743";
 const APP_STORE_URL = "https://apps.apple.com/us/app/bcn-plant-scout/id6784878818";
 const PLAY_STORE_URL =
@@ -568,7 +566,6 @@ function renderDashboard() {
                 <a class="admin-switcher-link active" href="${DASHBOARD_URL}${ADMIN_PATH}"${
                   adminMode ? ' aria-current="page"' : ""
                 }>Scout Admin</a>
-                <a id="admin-etsy-link" class="admin-switcher-link" href="${BCN_ETSY_ADMIN_URL}">Etsy</a>
               </div>
             </nav>
           `
@@ -652,7 +649,6 @@ function renderDashboard() {
 function hydrateDashboard() {
   document.querySelector("#sign-out").addEventListener("click", () => supabase.auth.signOut());
   hydrateAdminHandoffLink("admin-shop-link");
-  hydrateAdminHandoffLink("admin-etsy-link");
   const memberModeButton = document.querySelector("#mode-member");
   const adminModeButton = document.querySelector("#mode-admin");
   if (memberModeButton) {

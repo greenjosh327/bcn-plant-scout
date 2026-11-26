@@ -22,7 +22,7 @@ describe("BCN admin session handoff", () => {
   });
 
   it("consumes and removes handoff credentials from an approved admin URL", () => {
-    const handoffUrl = buildAdminSessionHandoffUrl("https://basecampnorthpa.com/admin/etsy", {
+    const handoffUrl = buildAdminSessionHandoffUrl("https://basecampnorthpa.com/admin", {
       access_token: "access-token",
       refresh_token: "refresh-token"
     });
@@ -32,7 +32,7 @@ describe("BCN admin session handoff", () => {
       access_token: "access-token",
       refresh_token: "refresh-token"
     });
-    assert.equal(result?.cleanUrl, "https://basecampnorthpa.com/admin/etsy");
+    assert.equal(result?.cleanUrl, "https://basecampnorthpa.com/admin");
   });
 
   it("rejects non-admin and non-BCN destinations", () => {

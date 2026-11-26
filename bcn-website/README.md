@@ -74,10 +74,6 @@ NEXT_PUBLIC_SITE_URL=https://shop.basecampnorthpa.com
 STRIPE_SECRET_KEY=sk_test_or_live_key_here
 STRIPE_WEBHOOK_SECRET=whsec_from_stripe_webhook
 SUPABASE_SERVICE_ROLE_KEY=server_only_service_role_key_here
-ETSY_API_KEY=etsy_application_keystring
-ETSY_SHARED_SECRET=etsy_application_shared_secret
-ETSY_REDIRECT_URI=https://basecampnorthpa.com/api/admin/etsy/callback
-ETSY_TOKEN_ENCRYPTION_KEY=base64_encoded_32_byte_key
 SHIPPO_API_TOKEN=shippo_live_or_test_token_here
 SHIPPO_API_VERSION=2018-02-08
 SHIPPO_WEBHOOK_TOKEN=choose_a_long_random_webhook_token
@@ -98,8 +94,7 @@ BCN_SHIP_FROM_EMAIL=
 ```
 
 Only `NEXT_PUBLIC_*` values are safe for browser code. `STRIPE_SECRET_KEY`,
-`STRIPE_WEBHOOK_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, `ETSY_API_KEY`,
-`ETSY_SHARED_SECRET`, `ETSY_TOKEN_ENCRYPTION_KEY`, `SHIPPO_API_TOKEN`, and `SHIPPO_WEBHOOK_TOKEN`
+`STRIPE_WEBHOOK_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, `SHIPPO_API_TOKEN`, and `SHIPPO_WEBHOOK_TOKEN`
 must stay server-side in Vercel environment variables or local `.env.local`.
 
 After the domain is live, add this Supabase Auth redirect URL:
@@ -134,9 +129,9 @@ Run the SQL files in this order from the Supabase SQL Editor:
 7. `supabase/sql/20260713_bcn_shipping_quote_checkout_link.sql`
 8. `supabase/sql/20260713_bcn_label_purchase.sql`
 9. `supabase/sql/20260713_bcn_tracking_voids_hardening.sql`
-10. `supabase/sql/20260830_bcn_etsy_read_only.sql`
-11. `supabase/migrations/20260901115231_bcn_etsy_controlled_inventory.sql`
-12. `supabase/migrations/20260901120525_bcn_etsy_controlled_inventory_indexes.sql`
+Historical integration migrations remain immutable for existing database history.
+Do not replay the legacy Etsy setup scripts as standalone setup. Apply the reviewed
+retirement migration after the full migration history; see `docs/etsy-removal-review.md`.
 
 The shipping data migration creates:
 
@@ -170,98 +165,9 @@ and label refund state used by the admin fulfillment tools.
 The Stripe webhook uses the Supabase service role key on the server to write
 orders and update inventory. The browser never writes directly to order tables.
 
-## Etsy Open API v3 (Phase 1, controlled Phase 2, and Phase 2.5 order sync)
+## Independent catalog
 
-The owner admin Etsy page is `/admin/etsy`. Phase 1 continues to retrieve the
-authenticated `BaseCampNorthPA` shop, active listings, and variation inventory
-without writing. Phase 2 adds BCN physical 25-seed-pack inventory, explicit
-species/variation mapping, expiring dry-run proposals, and audited quantity-only
-updates. Page loads, Etsy refreshes, and proposal generation never write Etsy.
-
-Apply `supabase/sql/20260830_bcn_etsy_read_only.sql` to the same Supabase project
-used by this site. The migration creates one server-only `etsy_connections`
-table. Browser roles receive no table privileges or RLS policies; OAuth tokens
-and the temporary PKCE verifier are encrypted by the application before storage.
-
-Then apply `supabase/migrations/20260901115231_bcn_etsy_controlled_inventory.sql`.
-It reconciles the owner-approved physical seed-pack snapshot through
-`inventory_ledger`, standardizes Red Elderberry to 25/100, and creates server-only
-mapping, proposal, idempotency, and audit tables. Catalpa and Fragrant Sumac use
-separate hidden inventory products; Staghorn Sumac remains a different product.
-
-Then apply `supabase/migrations/20260902125852_bcn_etsy_order_sync.sql`. It adds
-server-only order-sync state, run, sanitized receipt, and transaction tables;
-an atomic paid-sale inventory RPC; transaction/ledger idempotency; and a
-persistent single-run lease. The migration intentionally creates no baseline
-row and performs no inventory adjustment.
-
-Set these values in Vercel Production and in local `.env.local` as needed:
-
-```text
-ETSY_API_KEY=the approved Etsy app keystring
-ETSY_SHARED_SECRET=the approved Etsy app shared secret
-ETSY_REDIRECT_URI=https://basecampnorthpa.com/api/admin/etsy/callback
-ETSY_TOKEN_ENCRYPTION_KEY=a base64-encoded random 32-byte key
-ETSY_INVENTORY_WRITES_ENABLED=false
-ETSY_ORDER_SYNC_ENABLED=false
-```
-
-Generate the encryption key once and keep the same value for the lifetime of
-the stored connection:
-
-```powershell
-[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
-```
-
-Register this exact callback URL in the approved Etsy application settings;
-case, scheme, host, path, and trailing slash must match:
-
-```text
-https://basecampnorthpa.com/api/admin/etsy/callback
-```
-
-The integration requests only `shops_r listings_r listings_w transactions_r`.
-`listings_w` is the minimum scope required by Etsy's `updateListingInventory`
-endpoint. No other Etsy write endpoint is exposed by the application.
-`transactions_r` is the only Phase 2.5 addition and permits GET access to shop
-receipts and their transactions. Changing scopes requires the owner to use
-**Reconnect Etsy** once after deployment. It follows Etsy's official
-[OAuth 2.0 PKCE flow](https://developers.etsy.com/documentation/essentials/authentication/)
-and the endpoints in Etsy's [Open API v3 specification](https://www.etsy.com/openapi/generated/oas/3.0.0.json).
-
-Keep `ETSY_INVENTORY_WRITES_ENABLED=false` for the first Phase 2 deployment. The
-admin can reconcile mappings and generate the first proposal, but the apply API
-returns a locked response before contacting Etsy. Enable it only after the owner
-has reviewed the first generated proposal. Even when enabled, the owner must
-review exact before/after quantities and type `APPLY ETSY INVENTORY`; the server
-then revalidates proposal age, current Etsy inventory, mappings, and BCN physical
-stock before one quantity-only `PUT /listings/{listing_id}/inventory` per listing.
-Black Cherry and unmatched listings remain ineligible.
-
-Keep `ETSY_ORDER_SYNC_ENABLED=false` during the initial Phase 2.5 deploy and Etsy
-reconnection. After reconnecting, the owner can initialize the first-sync
-baseline from `/admin/etsy` by typing `START ETSY ORDER SYNC`. The timestamp
-defaults to that instant, cannot be silently replaced, and does not fetch Etsy,
-change inventory, or generate a proposal. With the flag still false, the order
-sync button remains locked. Enable the flag only in a later owner-approved step.
-
-When enabled, each manual order sync requires `SYNC ETSY ORDERS`, calls only
-`GET /shops/{shop_id}/receipts` and
-`GET /shops/{shop_id}/receipts/{receipt_id}/transactions`, and processes only
-exact confirmed listing/product/SKU/variation mappings. Paid 25-seed units use
-one physical pack and 100-seed units use four. Duplicate Etsy transaction IDs
-cannot create duplicate ledger entries, inventory cannot fall below zero, and
-refunds, cancellations, Black Cherry, Staghorn Sumac, and unmatched records go
-to manual review without automatic stock restoration. Successful deductions
-create a fresh Phase 2 proposal for owner review but never apply it to Etsy.
-
-For local testing, Etsy still requires an exact registered HTTPS callback. Start
-the site with `npm run dev`, expose `http://localhost:3000` through an HTTPS
-tunnel, register the tunnel callback ending in `/api/admin/etsy/callback`, and
-set `ETSY_REDIRECT_URI` to that exact URL before restarting the dev server. Sign
-into `/admin/etsy`, select **Connect Etsy**, authorize BaseCampNorthPA, and verify
-the shop summary and active-listing table. Run `npm test` for PKCE, encryption,
-pagination, normalization, matching, allocation, payload preservation, and write-gate coverage.
+Catalog and stock are managed within BCN. Product removal checks protected history; use Archive / Hide Product when deletion is blocked. Retired integration data is retained in a restricted archive. See docs/etsy-removal-review.md for the approval-gated migration and rollback.
 
 ## Stripe Webhook
 
