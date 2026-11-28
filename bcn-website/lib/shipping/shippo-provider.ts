@@ -1,4 +1,5 @@
 import { normalizeShippingAddress, isCompleteShippingAddress } from "./address";
+import { contactEmails } from "../contact";
 import type {
   AddressValidationStatus,
   BuiltShippingPackage,
@@ -65,8 +66,28 @@ function getEnvShipFromAddress() {
   return isCompleteShippingAddress(address) ? address : null;
 }
 
-function getShipFromAddress(settings: ShippingSettings) {
-  return settings.shipFromAddress ?? getEnvShipFromAddress();
+export class ShippingConfigurationError extends Error {}
+
+export function getShipFromAddress(settings: ShippingSettings): ShippingAddress {
+  const saved = settings.shipFromAddress;
+  const address = normalizeShippingAddress({
+    ...(saved ?? getEnvShipFromAddress() ?? {}),
+    name: clean(saved?.name) || env("SHIP_FROM_NAME") || env("BCN_SHIP_FROM_NAME") || "Base Camp North",
+    email: clean(saved?.email) || env("SHIP_FROM_EMAIL") || env("BCN_SHIP_FROM_EMAIL") || contactEmails.orders,
+    phone: clean(saved?.phone) || env("SHIP_FROM_PHONE") || env("BCN_SHIP_FROM_PHONE")
+  });
+  const missing = ["street1", "city", "state", "zip", "country", "email", "phone"]
+    .filter((field) => !clean(address[field as keyof ShippingAddress]));
+  if (!address.name && !address.organization) missing.push("name/company");
+  if (address.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address.email)) missing.push("valid email");
+  if (address.phone && !/^\+?\d{10,15}$/.test(address.phone.replace(/[\s().-]/g, ""))) missing.push("valid phone");
+  if (address.country === "US" && (!/^[A-Z]{2}$/.test(address.state) || !/^\d{5}(-\d{4})?$/.test(address.zip))) {
+    missing.push("valid US state/ZIP");
+  }
+  if (missing.length) throw new ShippingConfigurationError(
+    `Shipping sender configuration requires: ${missing.join(", ")}. Update the saved sender address or SHIP_FROM_EMAIL/SHIP_FROM_PHONE before retrying.`
+  );
+  return address;
 }
 
 async function shippoPost(path: string, token: string, body: Record<string, unknown>) {
@@ -82,8 +103,8 @@ async function shippoPost(path: string, token: string, body: Record<string, unkn
 
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const detail = typeof data?.detail === "string" ? data.detail : response.statusText;
-    throw new Error(`Shippo request failed: ${detail}`);
+    // Provider bodies can include recipient addresses. Do not log or return them.
+    throw new Error(`Shippo request failed (HTTP ${response.status}). Review the provider transaction before retrying.`);
   }
 
   return data as Record<string, unknown>;
@@ -101,8 +122,7 @@ async function shippoGet(path: string, token: string) {
 
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const detail = typeof data?.detail === "string" ? data.detail : response.statusText;
-    throw new Error(`Shippo request failed: ${detail}`);
+    throw new Error(`Shippo read failed (HTTP ${response.status}). Label safety checks could not complete.`);
   }
 
   return data as Record<string, unknown>;
@@ -122,6 +142,45 @@ export type ShippoLabelPurchase = {
   test: boolean;
   messages: string[];
 };
+
+export async function findShippoOrderTransactions(input: { orderId: string; transactionIds: string[]; rateIds: string[] }) {
+  const token = getShippoToken();
+  if (!token) throw new ShippingConfigurationError("Shippo API token is not configured.");
+  const transactions = new Map<string, ShippoLabelPurchase>();
+  const remember = (data: Record<string, unknown>, force = false) => {
+    const rate = data.rate && typeof data.rate === "object" ? data.rate as Record<string, unknown> : {};
+    const rateId = typeof data.rate === "string" ? clean(data.rate) : clean(rate.object_id);
+    const id = clean(data.object_id);
+    if (!id) throw new Error("Shippo returned a transaction without an ID. Manual review required.");
+    if (!force && clean(data.metadata) !== `bcn_order:${input.orderId}` && !input.rateIds.includes(rateId)) return;
+    transactions.set(id, {
+      transactionId: id, rateId, status: clean(data.status) || clean(data.object_status) || "UNKNOWN",
+      labelUrl: clean(data.label_url), trackingNumber: clean(data.tracking_number),
+      trackingUrl: clean(data.tracking_url_provider), test: data.test === true || data.was_test === true,
+      messages: []
+    });
+  };
+  for (const id of input.transactionIds) remember(await shippoGet(`transactions/${encodeURIComponent(id)}/`, token), true);
+  // Inspect the account history too: a prior purchase may have succeeded before a DB write failed.
+  for (let page = 1; page <= 50; page++) {
+    const data = await shippoGet(`transactions/?page=${page}&results=100`, token);
+    if (!Array.isArray(data.results)) throw new Error("Shippo transaction history is unavailable. Manual review required.");
+    for (const transaction of data.results) remember(transaction as Record<string, unknown>);
+    if (!data.next) return [...transactions.values()];
+  }
+  throw new Error("Shippo transaction history exceeded the safety scan limit. Manual review required.");
+}
+
+export async function inspectShippoSender(shipmentIds: string[]) {
+  const token = getShippoToken();
+  const result = [];
+  for (const id of shipmentIds) {
+    const shipment = await shippoGet(`shipments/${encodeURIComponent(id)}/`, token);
+    const sender = shipment.address_from as Record<string, unknown> | undefined;
+    result.push({ shipmentId: id, hasEmail: Boolean(clean(sender?.email)), hasPhone: Boolean(clean(sender?.phone)) });
+  }
+  return result;
+}
 
 export type ShippoLabelRefund = {
   transactionId: string;
@@ -279,7 +338,7 @@ function parseRate(packageKey: string, shipmentId: string, row: unknown): LiveSh
   const amount = numberFromRate(rate.amount);
   const rateId = clean(rate.object_id);
 
-  if (!methodCode || amount === null || !rateId) return null;
+  if (!methodCode || amount === null || amount < 0 || !rateId || clean(rate.currency).toUpperCase() !== "USD") return null;
 
   const estimatedDays = numberFromRate(rate.estimated_days);
 
@@ -364,15 +423,17 @@ export async function getShippoQuoteRates(input: {
     };
   }
 
-  const shipFromAddress = getShipFromAddress(input.settings);
-  if (!shipFromAddress) {
-    console.warn("Shippo live rates skipped: ship-from address is incomplete.");
+  let shipFromAddress: ShippingAddress;
+  try {
+    shipFromAddress = getShipFromAddress(input.settings);
+  } catch (error) {
+    console.warn("Shippo live rates skipped: invalid sender configuration.");
     return {
       providerAvailable: false,
       validationStatus: "validation_unavailable",
       validatedAddress: {},
       packageRates: [],
-      messages: ["Ship-from address is incomplete."]
+      messages: ["Live USPS rates are temporarily unavailable. The administrator must verify sender contact configuration."]
     };
   }
 

@@ -1,0 +1,198 @@
+import { createHash } from "node:crypto";
+import type { SupabaseServiceClient } from "../admin-api";
+import { normalizeShippingAddress } from "./address";
+import { getShippingRuntimeConfig } from "./server";
+import { getLabelRetryEligibility } from "./label-purchase";
+import { findShippoOrderTransactions, getShipFromAddress, getShippoQuoteRates, getShippoToken,
+  inspectShippoSender, purchaseShippoLabelFromRate, ShippingConfigurationError, type ShippoLabelPurchase } from "./shippo-provider";
+import type { BuiltShippingPackage, ShippingSettings } from "./types";
+
+type Row = Record<string, any>;
+export class LabelRecoveryError extends Error {
+  constructor(message: string, public status = 409) { super(message); }
+}
+export type LabelProposal = {
+  rateIds: string[]; shipmentIds: string[]; amountCents: number; currency: "usd";
+  method: string; fingerprint: string; previousSenders: Awaited<ReturnType<typeof inspectShippoSender>>;
+};
+type Dependencies = {
+  config: typeof getShippingRuntimeConfig;
+  transactions: typeof findShippoOrderTransactions;
+  quote: typeof getShippoQuoteRates;
+  inspect: typeof inspectShippoSender;
+  purchase: typeof purchaseShippoLabelFromRate;
+};
+const defaults: Dependencies = { config: getShippingRuntimeConfig, transactions: findShippoOrderTransactions,
+  quote: getShippoQuoteRates, inspect: inspectShippoSender, purchase: purchaseShippoLabelFromRate };
+const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && Boolean(v)) : [];
+const unique = (values: string[]) => [...new Set(values)];
+const success = (p: ShippoLabelPurchase) => p.status === "SUCCESS";
+const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+export function labelOrderFingerprint(order: Row, settings: ShippingSettings) {
+  return hash({ sender: getShipFromAddress(settings), destination: normalizeShippingAddress(order.validated_shipping_address ?? order.shipping_address),
+    packages: order.package_plan, method: order.shipping_method_code, payment: order.payment_status,
+    fulfillment: order.fulfillment_type, total: order.total, currency: order.currency });
+}
+
+async function loadOrder(db: SupabaseServiceClient, id: string): Promise<Row> {
+  const { data, error } = await db.from("orders").select("*").eq("id", id).maybeSingle();
+  if (error) throw new LabelRecoveryError("Could not load order for label safety checks.", 503);
+  if (!data) throw new LabelRecoveryError("Order was not found.", 404);
+  return data;
+}
+
+function validateOrder(order: Row) {
+  const result = getLabelRetryEligibility(order as any);
+  if (!result.eligible) throw new LabelRecoveryError(result.reason);
+  if (!Array.isArray(order.package_plan) || order.package_plan.length === 0) throw new LabelRecoveryError("Saved package plan is missing. Review packing before preparing a label.");
+  if (String(order.currency).toLowerCase() !== "usd") throw new LabelRecoveryError("Only USD label approvals are supported.");
+}
+
+async function config(deps: Dependencies) {
+  const runtime = await deps.config();
+  if (!runtime.settings.shippoEnabled || runtime.settings.liveRatesMaintenanceMode || !getShippoToken()) {
+    throw new ShippingConfigurationError("Shippo label service is disabled or its API token is missing.");
+  }
+  getShipFromAddress(runtime.settings); // Check contact and postal configuration before any provider POST.
+  return runtime.settings;
+}
+
+function historyPatch(order: Row, purchases: ShippoLabelPurchase[], attemptId: string) {
+  const oldMetadata = order.label_metadata ?? {};
+  const prior = Array.isArray(oldMetadata.purchases) ? oldMetadata.purchases : [];
+  const all = [...prior, ...purchases.filter(p => !prior.some((v: Row) => v.transactionId === p.transactionId))];
+  const successful = purchases.filter(success);
+  return {
+    label_provider: "shippo",
+    label_transaction_ids: unique([...strings(order.label_transaction_ids), ...purchases.map(p => p.transactionId).filter(Boolean)]),
+    label_rate_ids: unique([...strings(order.label_rate_ids), ...purchases.map(p => p.rateId).filter(Boolean)]),
+    label_urls: unique([...strings(order.label_urls), ...successful.map(p => p.labelUrl).filter(Boolean)]),
+    tracking_numbers: unique([...strings(order.tracking_numbers), ...successful.map(p => p.trackingNumber).filter(Boolean)]),
+    tracking_urls: unique([...strings(order.tracking_urls), ...successful.map(p => p.trackingUrl).filter(Boolean)]),
+    label_metadata: { ...oldMetadata, purchases: all, recovery_attempts: unique([...strings(oldMetadata.recovery_attempts), attemptId]) },
+    label_file_type: process.env.SHIPPO_LABEL_FILE_TYPE || "PDF_4x6",
+    label_purchase_test_mode: purchases.some(p => p.test)
+  };
+}
+
+async function reconcile(db: SupabaseServiceClient, order: Row, deps: Dependencies) {
+  const { data: attempts, error } = await db.from("shipping_label_attempts").select("proposal,purchases").eq("order_id", order.id);
+  if (error) throw new LabelRecoveryError("Durable label history is unavailable. Verify the label recovery migration before retrying.", 503);
+  const attemptTransactions = (attempts ?? []).flatMap(row => Array.isArray(row.purchases) ? row.purchases.map((p: Row) => p.transactionId).filter(Boolean) : []);
+  const attemptRates = (attempts ?? []).flatMap(row => strings(row.proposal?.rateIds));
+  const purchases = await deps.transactions({ orderId: order.id, transactionIds: unique([...strings(order.label_transaction_ids), ...attemptTransactions]),
+    rateIds: unique([...strings(order.shippo_rate_ids), ...strings(order.label_rate_ids), ...attemptRates]) });
+  const existing = purchases.filter(success);
+  if (existing.length) {
+    // Never purchase again. Persist provider receipts when a prior save was interrupted.
+    const complete = existing.length === order.package_plan.length && existing.every(p => p.labelUrl && p.trackingNumber);
+    const { error } = await db.from("orders").update({ ...historyPatch(order, existing, "provider-reconciliation"),
+      label_purchase_status: complete ? "purchased" : "failed", label_purchase_error: complete ? null : "A partial or incomplete successful label purchase exists. Manual review required.",
+      ...(complete ? { label_purchased_at: order.label_purchased_at || new Date().toISOString(), tracking_status: "PRE_TRANSIT" } : {})
+    }).eq("id", order.id);
+    if (error) throw new LabelRecoveryError("Existing provider label found, but its receipt could not be saved. Do not buy another label.", 503);
+    return { existing: true as const, complete };
+  }
+  if (purchases.some(p => p.status !== "ERROR")) throw new LabelRecoveryError("A pending, refunded or uncertain provider transaction requires manual review. No new label was purchased.");
+  return null;
+}
+
+async function saveAttempt(db: SupabaseServiceClient, id: string, values: Row) {
+  const { error } = await db.from("shipping_label_attempts").update({ ...values, updated_at: new Date().toISOString() }).eq("id", id);
+  if (error) throw new LabelRecoveryError("Could not save label attempt. Its purchase lock remains protected; reconcile before retrying.", 503);
+}
+
+export async function prepareLabelRecovery(db: SupabaseServiceClient, orderId: string, dependencies: Partial<Dependencies> = {}) {
+  const deps = { ...defaults, ...dependencies };
+  const order = await loadOrder(db, orderId);
+  validateOrder(order);
+  const settings = await config(deps);
+  const recovered = await reconcile(db, order, deps);
+  if (recovered) return recovered;
+  await db.from("shipping_label_attempts").update({ status: "expired" }).eq("order_id", orderId)
+    .in("status", ["preparing", "ready"]).lt("expires_at", new Date().toISOString());
+  const { data: ready } = await db.from("shipping_label_attempts").select("*").eq("order_id", orderId)
+    .eq("status", "ready").gt("expires_at", new Date().toISOString()).maybeSingle();
+  if (ready?.proposal?.fingerprint === labelOrderFingerprint(order, settings)) return { existing: false as const, proposalId: ready.id, expiresAt: ready.expires_at, ...ready.proposal as LabelProposal };
+  if (ready) await saveAttempt(db, ready.id, { status: "expired" });
+  const { data: attempt, error } = await db.from("shipping_label_attempts").insert({ order_id: orderId, status: "preparing" }).select("*").single();
+  if (error || !attempt) throw new LabelRecoveryError(error?.code === "23505" ? "An active label approval or uncertain purchase already exists. Reconcile it before retrying." : "The durable label safety record is unavailable. Verify the shipping label migration before retrying.", error?.code === "23505" ? 409 : 503);
+  try {
+    const previousSenders = await deps.inspect(strings(order.shippo_shipment_ids));
+    const quote = await deps.quote({ settings, packages: order.package_plan as BuiltShippingPackage[],
+      destinationAddress: normalizeShippingAddress(order.validated_shipping_address ?? order.shipping_address) });
+    if (!quote.providerAvailable || !["validated", "corrected"].includes(quote.validationStatus)) {
+      throw new LabelRecoveryError("A corrected shipment could not be quoted. Verify the shipping configuration and destination; no label was purchased.", 502);
+    }
+    const selected = (order.package_plan as BuiltShippingPackage[]).map(pkg => {
+      const rates = quote.packageRates.find(group => group.packageKey === pkg.packageKey)?.rates
+        .filter(rate => rate.methodCode === order.shipping_method_code && rate.currency === "usd") ?? [];
+      const rate = rates.sort((a, b) => a.amountCents - b.amountCents)[0];
+      if (!rate) throw new LabelRecoveryError("A fresh equivalent USPS service rate is unavailable. No substitute service was selected.", 502);
+      return rate;
+    });
+    const proposal: LabelProposal = { rateIds: selected.map(r => r.rateId), shipmentIds: selected.map(r => r.shipmentId),
+      amountCents: selected.reduce((sum, r) => sum + r.amountCents, 0), currency: "usd", method: order.shipping_method_code,
+      fingerprint: labelOrderFingerprint(order, settings), previousSenders };
+    await saveAttempt(db, attempt.id, { status: "ready", proposal });
+    return { existing: false as const, proposalId: attempt.id, expiresAt: attempt.expires_at, ...proposal };
+  } catch (error) {
+    await saveAttempt(db, attempt.id, { status: "failed" });
+    throw error;
+  }
+}
+
+export async function purchaseLabelRecovery(db: SupabaseServiceClient, orderId: string,
+  approval: { proposalId?: string; approvedAmountCents?: number }, dependencies: Partial<Dependencies> = {}) {
+  const deps = { ...defaults, ...dependencies };
+  if (!approval.proposalId || !Number.isSafeInteger(approval.approvedAmountCents)) throw new LabelRecoveryError("Prepare a fresh label rate and approve its exact cost before purchasing.", 400);
+  const order = await loadOrder(db, orderId);
+  validateOrder(order);
+  const settings = await config(deps);
+  const recovered = await reconcile(db, order, deps);
+  if (recovered) return recovered;
+  const { data: attempt, error } = await db.from("shipping_label_attempts").select("*").eq("id", approval.proposalId).eq("order_id", orderId).maybeSingle();
+  const proposal = attempt?.proposal as LabelProposal | undefined;
+  if (error || !proposal || attempt.status !== "ready" || new Date(attempt.expires_at).getTime() <= Date.now()) throw new LabelRecoveryError("This label approval is missing, expired or already used. Prepare a fresh rate.");
+  if (proposal.amountCents !== approval.approvedAmountCents || proposal.fingerprint !== labelOrderFingerprint(order, settings)) {
+    throw new LabelRecoveryError("The approved cost or shipping configuration changed. Prepare and approve a fresh rate.");
+  }
+  const { data: locked, error: lockError } = await db.from("shipping_label_attempts").update({ status: "purchasing" })
+    .eq("id", attempt.id).eq("status", "ready").select("id").maybeSingle();
+  if (lockError || !locked) throw new LabelRecoveryError("This label approval is already being purchased. No duplicate request was sent.");
+  const { data: reserved, error: reserveError } = await db.from("orders").update({ label_purchase_status: "purchasing", label_purchase_error: null })
+    .eq("id", orderId).eq("label_purchase_status", order.label_purchase_status).select("id").maybeSingle();
+  if (reserveError || !reserved) {
+    await saveAttempt(db, attempt.id, { status: "failed" });
+    throw new LabelRecoveryError("The order label status changed. Reload before retrying.");
+  }
+  const purchases: ShippoLabelPurchase[] = [];
+  try {
+    for (const rateId of proposal.rateIds) {
+      // Never automatically retry this POST: a timeout has an ambiguous financial outcome.
+      const purchase = await deps.purchase({ rateId, metadata: `bcn_order:${orderId}` });
+      purchases.push(purchase);
+      await saveAttempt(db, attempt.id, { purchases });
+      if (purchase.status !== "SUCCESS") break;
+    }
+    const complete = purchases.length === proposal.rateIds.length && purchases.every(p => success(p) && p.labelUrl && p.trackingNumber);
+    const definite = purchases.every(p => p.status === "ERROR" || (success(p) && p.labelUrl && p.trackingNumber));
+    const state = complete ? "purchased" : definite ? "failed" : "unknown";
+    const { error: updateError } = await db.from("orders").update({ ...historyPatch(order, purchases, attempt.id),
+      label_purchase_status: complete ? "purchased" : state === "unknown" ? "purchasing" : "failed",
+      label_purchase_error: complete ? null : "The label was not fully completed. Provider reconciliation is required before another purchase.",
+      ...(complete ? { label_purchased_at: new Date().toISOString(), tracking_status: "PRE_TRANSIT" } : {})
+    }).eq("id", orderId);
+    if (updateError) throw new Error("Label receipt could not be saved.");
+    await saveAttempt(db, attempt.id, { status: state, purchases });
+    if (!complete) throw new LabelRecoveryError("Label purchase was not completed. No automatic second purchase will be attempted.", 502);
+    return { existing: false as const, purchased: true };
+  } catch (error) {
+    // Explicit ERROR responses are safe to quote again. Any missing response/save is quarantined.
+    if (!(error instanceof LabelRecoveryError && error.status === 502)) {
+      await saveAttempt(db, attempt.id, { status: "unknown", purchases });
+    }
+    throw error instanceof LabelRecoveryError ? error : new LabelRecoveryError("Label purchase outcome is uncertain. Reconcile the provider transaction before retrying; no automatic purchase retry was sent.", 503);
+  }
+}

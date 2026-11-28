@@ -27,6 +27,10 @@ export type LabelPurchaseOrder = {
   shippo_rate_ids?: string[] | null;
   label_purchase_status?: LabelPurchaseStatus | string | null;
   label_transaction_ids?: string[] | null;
+  label_urls?: string[] | null;
+  tracking_numbers?: string[] | null;
+  label_metadata?: { purchases?: Array<{ status?: string }> } | null;
+  order_status?: string | null;
 };
 
 export type LabelRefundOrder = LabelPurchaseOrder & {
@@ -49,8 +53,21 @@ function cleanArray(value: string[] | null | undefined) {
   return Array.isArray(value) ? value.filter((item) => typeof item === "string" && item.trim().length > 0) : [];
 }
 
-export function hasPurchasedShippingLabels(order: Pick<LabelPurchaseOrder, "label_transaction_ids">) {
+export function hasPurchasedShippingLabels(order: Pick<LabelPurchaseOrder, "label_transaction_ids" | "label_purchase_status" | "label_urls" | "tracking_numbers" | "label_metadata">) {
+  if (cleanArray(order.label_urls).length || cleanArray(order.tracking_numbers).length || order.label_purchase_status === "purchased") return true;
+  if (Array.isArray(order.label_metadata?.purchases) && order.label_metadata.purchases.some(purchase => purchase.status === "SUCCESS")) return true;
+  if (order.label_purchase_status === "failed" || order.label_purchase_status === "purchasing") return false;
   return cleanArray(order.label_transaction_ids).length > 0;
+}
+
+export function getLabelRetryEligibility(order: LabelPurchaseOrder): LabelPurchaseEligibility {
+  if (order.payment_status !== "paid") return { eligible: false, reason: "Payment must be paid before preparing a label." };
+  if (order.fulfillment_type !== "shipping") return { eligible: false, reason: "Pickup orders do not need shipping labels." };
+  if (order.shipping_provider !== "shippo" || !["usps_ground_advantage", "usps_priority", "usps_priority_express"].includes(order.shipping_method_code || "") || order.untracked_shipping_acknowledged) return { eligible: false, reason: "This order does not use a supported tracked USPS Shippo service." };
+  if (["cancelled", "shipped", "fulfilled"].includes(order.order_status || "")) return { eligible: false, reason: "Review this completed or cancelled order before creating another label." };
+  if (hasPurchasedShippingLabels(order)) return { eligible: false, reason: "A successful or partial label already exists. Print it or reconcile it; do not purchase again." };
+  if (!["failed", "not_started"].includes(order.label_purchase_status || "not_started")) return { eligible: false, reason: "A label is pending or its outcome is uncertain. Reconcile Shippo before retrying." };
+  return { eligible: true, reason: "" };
 }
 
 export function formatLabelPurchaseStatus(status: string | null | undefined) {

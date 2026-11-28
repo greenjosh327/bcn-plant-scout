@@ -19,7 +19,7 @@ import {
   formatLabelRefundStatus,
   formatLabelPurchaseStatus,
   getLabelRefundEligibility,
-  getLabelPurchaseEligibility,
+  getLabelRetryEligibility,
   hasPurchasedShippingLabels,
   type LabelPurchaseStatus
 } from "@/lib/shipping/label-purchase";
@@ -2296,20 +2296,35 @@ function AdminOrdersDashboard() {
       return;
     }
 
-    const eligibility = getLabelPurchaseEligibility(order);
+    const eligibility = getLabelRetryEligibility(order);
     if (!eligibility.eligible) {
       setMessage(eligibility.reason);
       return;
     }
 
     setLabelPurchasingOrderId(order.id);
-    setMessage("Buying Shippo label...");
+    setMessage("Checking shipping configuration and label history...");
     try {
+      const prepared = await fetch(`/api/admin/orders/${order.id}/label/prepare`, {
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}` }
+      });
+      const proposal = await prepared.json().catch(() => ({}));
+      if (proposal.order) replaceOrder(proposal.order as ShopOrder);
+      if (!prepared.ok) { setMessage(proposal.error || "Could not safely prepare a label."); return; }
+      if (proposal.existing) { setMessage("An existing successful label was recovered. No new label was purchased."); return; }
+      if (!proposal.proposalId || !Number.isSafeInteger(proposal.amountCents)) {
+        setMessage("No valid label price was returned. No purchase was attempted."); return;
+      }
+      const cost = formatMoney(proposal.amountCents / 100, proposal.currency);
+      setMessage(`Fresh USPS label cost: ${cost}. Approval required before purchase.`);
+      if (!window.confirm(`Purchase the ${formatOrderShippingMethod(order)} label for ${cost}? This pays Shippo for postage; it does not charge the customer again.`)) {
+        setMessage(`Fresh USPS label cost: ${cost}. No label purchased. Retry to approve this quote before it expires.`); return;
+      }
+      setMessage("Purchasing the approved shipping label...");
       const response = await fetch(`/api/admin/orders/${order.id}/label`, {
         method: "POST",
-        headers: {
-          Authorization: `Bearer ${accessToken}`
-        }
+        headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ proposalId: proposal.proposalId, approvedAmountCents: proposal.amountCents })
       });
       const payload = await response.json().catch(() => ({}));
       const updatedOrder = payload.order as ShopOrder | undefined;
@@ -2658,7 +2673,7 @@ function OrderDetail({
   const carrierService = formatShippingCarrierService(order);
   const provider = formatShippingProvider(order.shipping_provider);
   const validationStatus = formatAddressValidationStatus(order.address_validation_status);
-  const labelEligibility = getLabelPurchaseEligibility(order);
+  const labelEligibility = getLabelRetryEligibility(order);
   const refundEligibility = getLabelRefundEligibility(order);
   const labelStatus = formatLabelPurchaseStatus(order.label_purchase_status);
   const refundStatus = formatLabelRefundStatus(order.label_refund_status);
@@ -2743,7 +2758,7 @@ function OrderDetail({
                 <div className="flex flex-wrap gap-2">
                   {(order.label_urls ?? []).map((url, index) => (
                     <a key={url} className="button button-secondary" href={url} target="_blank" rel="noreferrer">
-                      Open Label {index + 1}
+                      Print Shipping Label{(order.label_urls ?? []).length > 1 ? ` ${index + 1}` : ""}
                     </a>
                   ))}
                 </div>
@@ -2777,9 +2792,9 @@ function OrderDetail({
             className="button button-primary"
             disabled={!labelEligibility.eligible || labelPurchasing}
             onClick={() => onBuyShippingLabel(order)}
-            title={labelEligibility.reason || "Buy Shippo label"}
+            title={labelEligibility.reason || "Prepare a fresh rate and approve the price before buying postage"}
           >
-            {labelPurchasing ? "Buying Label..." : "Buy Label"}
+            {labelPurchasing ? "Checking Label..." : "Retry Shipping Label"}
           </button>
         ) : null}
         {order.fulfillment_type === "shipping" && hasLabels ? (
