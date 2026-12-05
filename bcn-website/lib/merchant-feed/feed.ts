@@ -19,6 +19,8 @@ export type MerchantShippingLabel = "bcn_usps_ground_fee_0" | "bcn_usps_ground_f
 export type MerchantOffer = {
   id: string; productId: string; variantId?: string; title: string; description: string;
   url: string; imageUrl: string; price: number; inventory: number;
+  customLabels?: Product["merchantCustomLabels"];
+  productHighlights?: Product["merchantProductHighlights"];
   shippingLabel: MerchantShippingLabel;
   shippingWeightOz: number; shippingLengthIn: number; shippingWidthIn: number; shippingHeightIn: number;
 };
@@ -110,6 +112,8 @@ export function getGoogleMerchantOffers(products: Product[], siteUrl: string, co
         id, productId: product.id, variantId: variant?.id,
         title: `${product.name}${variant ? ` — ${variant.name}` : ""}`.slice(0, 150),
         description: cleanDescription(prependProductProvenance(product, product.description || product.growingNotes || product.name)),
+        customLabels: product.merchantCustomLabels,
+        productHighlights: product.merchantProductHighlights,
         url: url.href, imageUrl, price, inventory: getProductAvailableInventory(product, variant),
         shippingLabel,
         // Match the package plan and the minimums used by the Shippo adapter.
@@ -143,7 +147,7 @@ ${options.returnPolicyLabel ? `      <g:return_policy_label>${escapeXml(options.
       <g:shipping_weight>${offer.shippingWeightOz} oz</g:shipping_weight>
       <g:shipping_length>${offer.shippingLengthIn} in</g:shipping_length>
       <g:shipping_width>${offer.shippingWidthIn} in</g:shipping_width>
-      <g:shipping_height>${offer.shippingHeightIn} in</g:shipping_height>
+      <g:shipping_height>${offer.shippingHeightIn} in</g:shipping_height>${buildProductMetadataXml(offer)}
     </item>`);
   return `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:g="http://base.google.com/ns/1.0">
@@ -157,6 +161,21 @@ ${items.join("\n")}
 `;
 }
 
+function buildProductMetadataXml(offer: MerchantOffer) {
+  const labels = (offer.customLabels ?? []).slice(0, 5).map((label, index) =>
+    optionalTextElement(`custom_label_${index}`, label)
+  );
+  const highlights = (offer.productHighlights ?? []).map(highlight =>
+    optionalTextElement("product_highlight", highlight)
+  );
+  return [...labels, ...highlights].join("");
+}
+
+function optionalTextElement(tag: string, value: string | null) {
+  const content = escapeXml(value ?? "").trim();
+  return content ? `\n      <g:${tag}>${content}</g:${tag}>` : "";
+}
+
 function cleanDescription(value: string) {
   // Catalog marketing copy stays on the storefront. Google descriptions should
   // describe this item, without the appended store-wide free-gift promotion.
@@ -164,6 +183,6 @@ function cleanDescription(value: string) {
   return productCopy.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 5000);
 }
 function escapeXml(value: string) {
-  return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
+  return value.replace(/[^\u0009\u000A\u000D\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, "")
     .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&apos;");
 }

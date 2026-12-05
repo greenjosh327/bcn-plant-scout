@@ -111,7 +111,14 @@ test("shipping rates cannot default from incomplete/malformed configuration", ()
 });
 
 test("route returns variant XML using real catalog and runtime shipping contract", async t => {
-  source(t, { product_variants: [{ id: "v100", product_id: "p", active: true, sold_out: false, name: "100 Seeds", packs_consumed: 4, price: 12, inventory: 999 }] });
+  source(t, {
+    products: [{
+      ...rawProduct,
+      merchant_custom_labels: ["Seed & Soil", " ", null, `Grower's <Select>`, "Native", "Extra slot"],
+      merchant_product_highlights: [`Suited to "sun & shade"`, "Grown in Pennsylvania\u0001\uFFFE", " ", null]
+    }],
+    product_variants: [{ id: "v100", product_id: "p", active: true, sold_out: false, name: "100 Seeds", packs_consumed: 4, price: 12, inventory: 999 }]
+  });
   const result = await GET(new Request("https://shop.basecampnorthpa.com/feeds/google-merchant.xml"));
   assert.equal(result.status, 200);
   assert.match(result.headers.get("content-type")!, /application\/xml/);
@@ -122,6 +129,12 @@ test("route returns variant XML using real catalog and runtime shipping contract
   assert.match(xml, /<g:shipping_weight>1 oz/);
   assert.doesNotMatch(xml, /<g:shipping>|5\.49 USD|2\.31 USD/);
   assert.match(xml, /<g:availability>in_stock/);
+  assert.deepEqual([...xml.matchAll(/<g:custom_label_(\d)>(.*?)<\/g:custom_label_\1>/g)].map(match => match.slice(1)), [
+    ["0", "Seed &amp; Soil"], ["3", "Grower&apos;s &lt;Select&gt;"], ["4", "Native"]
+  ]);
+  assert.deepEqual([...xml.matchAll(/<g:product_highlight>(.*?)<\/g:product_highlight>/g)].map(match => match[1]), [
+    "Suited to &quot;sun &amp; shade&quot;", "Grown in Pennsylvania"
+  ]);
   assert.equal((xml.match(/<item>/g) ?? []).length, 1);
 });
 
@@ -159,6 +172,7 @@ test("production feed links always target BCN Shop regardless of request host or
     assert.match(xml, /<g:link>https:\/\/shop\.basecampnorthpa\.com\/shop\/product\/real-seeds<\/g:link>/);
     assert.match(xml, /<link>https:\/\/shop\.basecampnorthpa\.com<\/link>/);
     assert.doesNotMatch(xml, /square\.site|preview\.example|untrusted\.example/);
+    assert.doesNotMatch(xml, /<g:(?:custom_label_|product_highlight)/);
   }
 });
 

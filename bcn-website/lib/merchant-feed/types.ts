@@ -118,6 +118,8 @@ export type Product = {
   localPickup: boolean;
   ships: boolean;
   tags: string[];
+  merchantCustomLabels?: (string | null)[];
+  merchantProductHighlights?: (string | null)[];
   variations?: ProductVariation[];
   // Historical import provenance only; never drives channel inventory or network calls.
   source?: "manual" | "square" | "etsy";

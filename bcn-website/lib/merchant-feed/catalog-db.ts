@@ -64,6 +64,8 @@ type DbProduct = {
   local_pickup: boolean | null;
   ships: boolean | null;
   tags: string[] | null;
+  merchant_custom_labels: (string | null)[] | null;
+  merchant_product_highlights: (string | null)[] | null;
   source: Product["source"] | null;
   created_at: string | null;
   updated_at: string | null;
@@ -283,6 +285,8 @@ function mapDbProducts(
       localPickup: product.local_pickup !== false,
       ships: Boolean(product.ships),
       tags: product.tags ?? [],
+      merchantCustomLabels: product.merchant_custom_labels ?? undefined,
+      merchantProductHighlights: product.merchant_product_highlights ?? undefined,
       variations: displayVariants,
       source: product.source ?? "manual",
       createdAt: product.created_at ?? "",
