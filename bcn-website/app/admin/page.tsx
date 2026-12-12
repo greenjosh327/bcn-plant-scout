@@ -9,5 +9,5 @@ export const metadata: Metadata = {
 };
 
 export default function AdminPage() {
-  return <AdminCatalogEditor />;
+  return <><nav aria-label="Additional Shop administration" className="container pt-6"><a className="button button-secondary" href="/admin/editorial">Editorial and advertising readiness</a></nav><AdminCatalogEditor /></>;
 }

@@ -129,3 +129,13 @@ Use this short pass before calling a shop update good:
 - Shipping/tax rules need a real-world test before wide promotion.
 - Label purchase and tracking webhooks are not enabled yet.
 - The admin screen is owner-only, but Supabase policies should stay tight.
+
+## Prompt 07 private editorial readiness — December 12, 2026
+
+The local-only editorial workspace is `/admin/editorial`; see [the founder packet](prompt-07/README.md), [verification](prompt-07/VERIFICATION.md), and [acceptance checklist](prompt-07/FOUNDER_CHECKLIST.md). It reuses normal Shop admin authorization. Existing public articles remain static and unchanged. New private working copies and advertising requests have history, archive/restore and explicit effective-off controls. No new publication or advertising transport is enabled.
+
+There is no safe hosted Shop test database; existing preview credentials share production services. Do not deploy this branch or migration to production or use an Academy database. Provisioning/costs, hosted migration, private deployment and later advertising activation need their separate approvals. Original operational instructions above remain historical/current Shop procedures, not permission to transact during Prompt 07. Stop for founder review; no Prompt 11.
+
+## Prompt07 conditional acceptance and hosting proposal — December 12, 2026
+
+The founder conditionally accepts the completed local milestone; hosted functionality and visual acceptance remain pending. See [the isolated testing proposal](prompt-07/ISOLATED_TEST_ENVIRONMENT_PROPOSAL.md). Existing Vercel Pro is verified; Supabase quotes a new standalone project at a USD10/month compute budget (USD0.01344/hour), no one-time fee, with usage/tax separate. No purchase, provisioning, migration, account setup or deployment is authorized yet. Both approved branch deployment guards are preserved. The [ESLint recommendation](prompt-07/ESLINT_RECOMMENDATION.md) identifies the missing dependencies/config without changing them. Stop for approval; no Prompt11.

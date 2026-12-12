@@ -1,0 +1,34 @@
+{
+  "date": "2026-12-12",
+  "sourceCheckpoint": "ae3e71c036dfb65ef9d830eaeb787778695af5f4",
+  "nativeReadback": [
+    {
+      "documentId": "1znsYYIDtzwvqK9-RRnbsUN61QmgxMFNO7Fb2cGE4DkI",
+      "url": "https://docs.google.com/document/d/1znsYYIDtzwvqK9-RRnbsUN61QmgxMFNO7Fb2cGE4DkI",
+      "version": "1.104",
+      "revisionId": "AHj4eMTYx0exXK9kXj59R-TSskKtKrw9OUkdivjEzE8MJ4ZLtyDMyAjASA0ZX_-Hw5FxxN8WWGD0_4-x1f5F5RaqPZEmobSEEZyT2g1_eg",
+      "historicalParagraphsPreserved": 1020,
+      "nativeReadback": true
+    },
+    {
+      "documentId": "19oJe4z_rPnC6JQZVz9hE5QqR6UszaImx5KNYl20Gqfw",
+      "url": "https://docs.google.com/document/d/19oJe4z_rPnC6JQZVz9hE5QqR6UszaImx5KNYl20Gqfw",
+      "version": "75",
+      "revisionId": "AIABs58OLVubZOSMTpdr1vy_Cpmf4jZ-zzyVU9zOVe647M2nddKXRhgPJPH8z6wXVy5-eSMNG9o6PQjkLMa2RFFfHYn7ZLviyMR7CSn4Eg",
+      "historicalParagraphsPreserved": 1583,
+      "nativeReadback": true
+    },
+    {
+      "documentId": "1fgZD4qba80zX0SXtauVutDh51obUgu-KejUqKrqqsYA",
+      "url": "https://docs.google.com/document/d/1fgZD4qba80zX0SXtauVutDh51obUgu-KejUqKrqqsYA",
+      "version": "1.3",
+      "revisionId": "AIABs59-BmSvtDpmyw6d7xgyYJVqKXAEdb0f-znebLMQF-Cl3MQ4-wrdcv6nXY7HQR6Tann2D0vR9p8Zfw0Aa-lXGVBO3yMGjoC6ZDt5Vw",
+      "historicalParagraphsPreserved": 78,
+      "nativeReadback": true
+    }
+  ],
+  "hostedSQLApplied": false,
+  "testIdentitiesCreated": false,
+  "deploymentsInitiated": false,
+  "productionChanged": false
+}

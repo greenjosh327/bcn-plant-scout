@@ -2,12 +2,19 @@ import { createHash } from "node:crypto";
 import type { SupabaseServiceClient } from "../admin-api";
 import { normalizeShippingAddress } from "./address";
 import { getShippingRuntimeConfig } from "./server";
-import { getLabelRetryEligibility } from "./label-purchase";
+import { getLabelRetryEligibility, type LabelPurchaseOrder } from "./label-purchase";
 import { findShippoOrderTransactions, getShipFromAddress, getShippoQuoteRates, getShippoToken,
   inspectShippoSender, purchaseShippoLabelFromRate, ShippingConfigurationError, type ShippoLabelPurchase } from "./shippo-provider";
 import type { BuiltShippingPackage, ShippingSettings } from "./types";
 
-type Row = Record<string, any>;
+type Row = Record<string, unknown>;
+type RecoveryOrder = Omit<LabelPurchaseOrder, 'label_metadata'> & {
+  id: string; package_plan: BuiltShippingPackage[]; currency: string; total: unknown; shipping_method_code: string;
+  validated_shipping_address?: Parameters<typeof normalizeShippingAddress>[0]; shipping_address?: Parameters<typeof normalizeShippingAddress>[0];
+  shippo_shipment_ids?: unknown; label_rate_ids?: unknown; tracking_urls?: unknown;
+  label_purchased_at?: string | null;
+  label_metadata?: { purchases?: Array<{ transactionId?: string; status?: string }>; recovery_attempts?: unknown } | null;
+};
 export class LabelRecoveryError extends Error {
   constructor(message: string, public status = 409) { super(message); }
 }
@@ -29,21 +36,21 @@ const unique = (values: string[]) => [...new Set(values)];
 const success = (p: ShippoLabelPurchase) => p.status === "SUCCESS";
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
-export function labelOrderFingerprint(order: Row, settings: ShippingSettings) {
+export function labelOrderFingerprint(order: RecoveryOrder, settings: ShippingSettings) {
   return hash({ sender: getShipFromAddress(settings), destination: normalizeShippingAddress(order.validated_shipping_address ?? order.shipping_address),
-    packages: order.package_plan, method: order.shipping_method_code, payment: order.payment_status,
+    packages: order.package_plan, method: order.shipping_method_code!, payment: order.payment_status,
     fulfillment: order.fulfillment_type, total: order.total, currency: order.currency });
 }
 
-async function loadOrder(db: SupabaseServiceClient, id: string): Promise<Row> {
+async function loadOrder(db: SupabaseServiceClient, id: string): Promise<RecoveryOrder> {
   const { data, error } = await db.from("orders").select("*").eq("id", id).maybeSingle();
   if (error) throw new LabelRecoveryError("Could not load order for label safety checks.", 503);
   if (!data) throw new LabelRecoveryError("Order was not found.", 404);
-  return data;
+  return data as RecoveryOrder;
 }
 
-function validateOrder(order: Row) {
-  const result = getLabelRetryEligibility(order as any);
+function validateOrder(order: RecoveryOrder) {
+  const result = getLabelRetryEligibility(order);
   if (!result.eligible) throw new LabelRecoveryError(result.reason);
   if (!Array.isArray(order.package_plan) || order.package_plan.length === 0) throw new LabelRecoveryError("Saved package plan is missing. Review packing before preparing a label.");
   if (String(order.currency).toLowerCase() !== "usd") throw new LabelRecoveryError("Only USD label approvals are supported.");
@@ -58,10 +65,10 @@ async function config(deps: Dependencies) {
   return runtime.settings;
 }
 
-function historyPatch(order: Row, purchases: ShippoLabelPurchase[], attemptId: string) {
+function historyPatch(order: RecoveryOrder, purchases: ShippoLabelPurchase[], attemptId: string) {
   const oldMetadata = order.label_metadata ?? {};
   const prior = Array.isArray(oldMetadata.purchases) ? oldMetadata.purchases : [];
-  const all = [...prior, ...purchases.filter(p => !prior.some((v: Row) => v.transactionId === p.transactionId))];
+  const all = [...prior, ...purchases.filter(p => !prior.some((v) => v.transactionId === p.transactionId))];
   const successful = purchases.filter(success);
   return {
     label_provider: "shippo",
@@ -76,10 +83,10 @@ function historyPatch(order: Row, purchases: ShippoLabelPurchase[], attemptId: s
   };
 }
 
-async function reconcile(db: SupabaseServiceClient, order: Row, deps: Dependencies) {
+async function reconcile(db: SupabaseServiceClient, order: RecoveryOrder, deps: Dependencies) {
   const { data: attempts, error } = await db.from("shipping_label_attempts").select("proposal,purchases").eq("order_id", order.id);
   if (error) throw new LabelRecoveryError("Durable label history is unavailable. Verify the label recovery migration before retrying.", 503);
-  const attemptTransactions = (attempts ?? []).flatMap(row => Array.isArray(row.purchases) ? row.purchases.map((p: Row) => p.transactionId).filter(Boolean) : []);
+  const attemptTransactions = (attempts ?? []).flatMap(row => Array.isArray(row.purchases) ? row.purchases.map((p: Row) => p.transactionId).filter((v: unknown): v is string => typeof v === "string" && Boolean(v)) : []);
   const attemptRates = (attempts ?? []).flatMap(row => strings(row.proposal?.rateIds));
   const purchases = await deps.transactions({ orderId: order.id, transactionIds: unique([...strings(order.label_transaction_ids), ...attemptTransactions]),
     rateIds: unique([...strings(order.shippo_rate_ids), ...strings(order.label_rate_ids), ...attemptRates]) });

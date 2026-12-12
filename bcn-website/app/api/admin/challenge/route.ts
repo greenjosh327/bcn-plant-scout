@@ -32,7 +32,7 @@ export async function GET(request: Request) {
     if (params.get("format") === "csv") return new Response(weeklyReportCsv(selected), { headers: { ...headers, "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="bcn-giveaway-week-${week}.csv"` } });
     if (params.get("format") === "summary") return new Response(summaryText, { headers: { ...headers, "Content-Type": "text/plain; charset=utf-8" } });
     if (params.has("format")) throw new ChallengeError("Invalid report format.");
-    const aggregate = { ...report, weeks: report.weeks.map(({ participants: _participants, ...w }) => w) };
+    const aggregate = { ...report, weeks: report.weeks.map(({ participants: _participants, ...w }) => { void _participants; return w; }) };
     if (params.get("view") === "analytics") return challengeResponse({ report: aggregate, config, migrationPending });
     const base = { report: aggregate, participants: selected.participants, counters: selected.counters, summaryText, config, migrationPending, canDraw: config.drawings_enabled && (selected.counters.eligibleParticipants ?? 0) > 0 && !selected.participants.some(p => p.entryStatus === "pending") && Date.now() >= Date.parse(WEEKS[week - 1].ends_at) && new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric", month: "numeric", day: "numeric" }).format(new Date()) === new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric", month: "numeric", day: "numeric" }).format(new Date(WEEKS[week - 1].ends_at)) };
     if (migrationPending) return challengeResponse({ ...base, entries: [], drawings: [], fulfillment: [], seeds: [], audit: [] });

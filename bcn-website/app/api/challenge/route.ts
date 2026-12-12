@@ -1,6 +1,6 @@
 import { challengeFailure, challengeResponse } from "@/lib/challenge/http";
 import { currentWeek, WEEKS } from "@/lib/challenge/core";
-import { available, ChallengeError, challengeUser, drawingsEnabled, pageVisible, publicEnabled, webEntry } from "@/lib/challenge/server";
+import { available, challengeUser, drawingsEnabled, pageVisible, publicEnabled, webEntry } from "@/lib/challenge/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export async function GET(request: Request) {

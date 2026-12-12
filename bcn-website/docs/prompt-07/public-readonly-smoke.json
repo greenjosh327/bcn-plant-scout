@@ -1,0 +1,42 @@
+{
+  "at": "2026-12-12T10:15:59.651Z",
+  "method": "read-only public GET; no transactions",
+  "results": [
+    {
+      "url": "https://shop.basecampnorthpa.com/",
+      "status": 200,
+      "canonical": "https://shop.basecampnorthpa.com",
+      "adServingScript": false
+    },
+    {
+      "url": "https://shop.basecampnorthpa.com/shop/product/common-milkweed-seeds",
+      "status": 200,
+      "canonical": "https://shop.basecampnorthpa.com/shop/product/common-milkweed-seeds",
+      "adServingScript": false
+    },
+    {
+      "url": "https://shop.basecampnorthpa.com/cart",
+      "status": 200,
+      "canonical": null,
+      "adServingScript": false
+    },
+    {
+      "url": "https://shop.basecampnorthpa.com/sitemap.xml",
+      "status": 200,
+      "canonical": null,
+      "adServingScript": false
+    },
+    {
+      "url": "https://shop.basecampnorthpa.com/feeds/google-merchant.xml",
+      "status": 200,
+      "canonical": null,
+      "adServingScript": false
+    },
+    {
+      "url": "https://basecampnorthpa.com/articles",
+      "status": 200,
+      "canonical": "https://basecampnorthpa.com/articles",
+      "adServingScript": false
+    }
+  ]
+}

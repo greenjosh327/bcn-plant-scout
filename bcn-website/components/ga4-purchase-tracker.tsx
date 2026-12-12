@@ -199,7 +199,6 @@ function sendGa4PurchaseEvent(payload: Ga4PurchasePayload) {
 
   return new Promise<boolean>((resolve) => {
     let settled = false;
-    let timer: number | undefined;
     const finish = (accepted: boolean) => {
       if (settled) return;
       settled = true;
@@ -207,7 +206,7 @@ function sendGa4PurchaseEvent(payload: Ga4PurchasePayload) {
       resolve(accepted);
     };
 
-    timer = window.setTimeout(
+    const timer = window.setTimeout(
       () => finish(false),
       GOOGLE_EVENT_CALLBACK_TIMEOUT_MS + GOOGLE_EVENT_CALLBACK_GRACE_MS
     );

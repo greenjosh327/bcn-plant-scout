@@ -1,0 +1,38 @@
+{
+  "observedDate": "2026-12-12",
+  "observation": "Read-only provider UI; counters may lag up to an hour. Not an invoice or reserved allowance.",
+  "vercel": {
+    "cycle": "2026-11-29 through 2026-12-29",
+    "sharedIncludedCreditUsd": 20,
+    "sharedUsedCreditUsd": 6.34,
+    "sharedRemainingCreditUsd": 13.66,
+    "sharedOnDemandSpendUsd": 0,
+    "newProjectUsage": "No Usage Data",
+    "projectUrl": "https://vercel.com/greenjosh327s-projects/bcn-shop-founder-testing/usage"
+  },
+  "supabase": {
+    "cycle": "2026-12-12 through 2027-01-12",
+    "projectUrl": "https://supabase.com/dashboard/org/eqwmkjdcyvwedqjkcbby/usage?projectRef=dcpzupvqqzacviwgydsg",
+    "newProject": "Noncompute counters zero; compute not yet reported; hourly accrual has begun",
+    "shared": {
+      "storageGbUsed": 1.658,
+      "storageGbIncluded": 100,
+      "egressGbUsed": 0.063,
+      "egressGbIncluded": 250,
+      "cachedEgressGbUsed": 0.009,
+      "cachedEgressGbIncluded": 250,
+      "monthlyActiveUsersUsed": 3,
+      "monthlyActiveUsersIncluded": 100000,
+      "imageTransformsUsed": 8,
+      "imageTransformsIncluded": 100,
+      "logIngestionGbUsed": 0.017,
+      "logIngestionGbIncluded": 20
+    },
+    "existingOrganizationSpendCap": "On, unchanged; does not cap compute or every meter",
+    "microHourlyUsd": 0.01344,
+    "includedDiskGbPerProject": 8,
+    "startingProvisionedDiskGb": 2
+  },
+  "oneTimeFeesUsd": 0,
+  "additionalVercelSubscriptionOrSeatUsd": 0
+}

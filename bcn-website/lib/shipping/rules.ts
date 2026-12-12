@@ -213,5 +213,6 @@ export function getShippingBlockMessage(evaluation: ShippingRuleEvaluation) {
 }
 
 export function getPickupBlockMessage(_evaluation: ShippingRuleEvaluation) {
+  void _evaluation;
   return "BCN Shop offers shipping only.";
 }

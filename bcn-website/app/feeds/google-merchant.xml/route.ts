@@ -5,6 +5,7 @@ import { getShippingRuntimeConfig } from "@/lib/merchant-feed/runtime";
 export const dynamic = "force-dynamic";
 
 export async function GET(_request: Request) {
+  void _request;
   try {
     // Server-only attestation for the owner-approved 12 fee-zero offers.
     // Google per-product estimates are verified; whole-cart parity is not claimed.

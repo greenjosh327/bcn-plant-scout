@@ -1,0 +1,46 @@
+{
+  "date": "2026-12-12",
+  "proposalCommit": "537c77a8db486a2461328387bf5550870de357f5",
+  "reviewPR": "https://github.com/greenjosh327/bcn-plant-scout/pull/3",
+  "acceptance": "Conditional local milestone only; final hosted/visual acceptance pending",
+  "validation": {
+    "relativeLinksChecked": 20,
+    "pricingArithmetic": "pass",
+    "bothDeploymentGuardHashes": "unchanged from bbd3284",
+    "registryCompatibility": "verified without install",
+    "applicationTestsThisTurn": "not rerun; documentation only"
+  },
+  "nativeReadback": [
+    {
+      "documentId": "1znsYYIDtzwvqK9-RRnbsUN61QmgxMFNO7Fb2cGE4DkI",
+      "url": "https://docs.google.com/document/d/1znsYYIDtzwvqK9-RRnbsUN61QmgxMFNO7Fb2cGE4DkI",
+      "version": "1.103",
+      "revisionId": "AIABs5_olSazN-HVw3VTayyEol3OiN3AQh71uyQ4os0M8sO7pMprCvatBe67dVBdHzeN2zbRMdjjrvapGuSPWdpfwZSVy3YE9iD4HrboDQ",
+      "historicalParagraphsPreserved": 840,
+      "nativeProposalLinkVerified": true
+    },
+    {
+      "documentId": "19oJe4z_rPnC6JQZVz9hE5QqR6UszaImx5KNYl20Gqfw",
+      "url": "https://docs.google.com/document/d/19oJe4z_rPnC6JQZVz9hE5QqR6UszaImx5KNYl20Gqfw",
+      "version": "74",
+      "revisionId": "AIABs594tp-TVE9C5eY-PDWGAWD-rxKgrQ7x1sRp2cwQX9VfF9rsobDLFXBG_CyOaQ0pFZ1exeVqf_eeTgwJoaVQXSgrLHAherx2zFh34g",
+      "historicalParagraphsPreserved": 1317,
+      "nativeProposalLinkVerified": true
+    },
+    {
+      "documentId": "1fgZD4qba80zX0SXtauVutDh51obUgu-KejUqKrqqsYA",
+      "url": "https://docs.google.com/document/d/1fgZD4qba80zX0SXtauVutDh51obUgu-KejUqKrqqsYA",
+      "version": "1.2",
+      "revisionId": "AIABs59f-JCVG86ASv5WE6w47jjSex1PZZBkFVyi7X7RUHphww8Wp1rF0fB1yNkMZVXeH1OBYBSj46ieOUPG5vZJZJT6wXg8wzIhDCsHVA",
+      "historicalParagraphsPreserved": 66,
+      "nativeProposalLinkVerified": true
+    }
+  ],
+  "servicesProvisioned": false,
+  "hostedSQLApplied": false,
+  "deploymentsInitiated": false,
+  "dependenciesInstalled": false,
+  "productionChanged": false,
+  "spendingApproved": false,
+  "stop": "Founder approval required"
+}

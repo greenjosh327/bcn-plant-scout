@@ -1,0 +1,81 @@
+{
+  "date": "2026-12-12",
+  "applicationSource": "8e58981ef3dd614c277e8e25aef4c81fc469dea7",
+  "productionBaseline": "ad9476eda3bacd5a41e7832adaf75aee05e5e413",
+  "branch": "codex/2-shop-advertising-readiness",
+  "draftPR": "https://github.com/greenjosh327/bcn-plant-scout/pull/3",
+  "issue": "https://github.com/greenjosh327/bcn-plant-scout/issues/2",
+  "localURL": "http://127.0.0.1:3097/admin/editorial",
+  "hostedShopDeployment": null,
+  "hostedShopMigrationApplied": false,
+  "newPaidServices": false,
+  "effectiveAdvertising": false,
+  "publicPublication": false,
+  "tests": {
+    "application": 230,
+    "localAuthAPI": 28,
+    "localDatabase": 24,
+    "localDatabaseLint": "pass",
+    "typeScript": "pass",
+    "optimizedBuild": "pass",
+    "scopedESLint": "pass",
+    "repositoryLint": "blocked: pre-existing ESLint setup absent",
+    "publicReadOnlyGET": 6,
+    "responsiveWidths": [
+      1440,
+      768,
+      390,
+      320
+    ]
+  },
+  "retained": {
+    "publicArticles": 3,
+    "productionProducts": 49,
+    "productionOrders": 10,
+    "productionInventoryLedger": 21,
+    "publicCatalogSnapshotProducts": 27
+  },
+  "proposedRoadmapArticles": 25,
+  "temporaryLocalArticleArchived": true,
+  "allAdRequestsOff": true,
+  "unexpectedSiblingPreview": {
+    "id": "dpl_FtKUKMFbPjsgwkpRkX2gNLYXbW5s",
+    "target": null,
+    "productionPromoted": false,
+    "codeUnchanged": true,
+    "resolution": "Founder expressly approved exact-branch git.deploymentEnabled false in web-dashboard/vercel.json; both Shop/Scout branch configs independently validated against baseline excluding only the new git property."
+  },
+  "migration": {
+    "filename": "20261212095327_shop_editorial_readiness.sql",
+    "sha256": "0ac836f52164e8776753a6c803cd792b1291ee3bb7a571956d3c4e5cd19d5d9e",
+    "state": "local-only; requires separate hosted approval"
+  },
+  "nativeReadback": [
+    {
+      "documentId": "1fgZD4qba80zX0SXtauVutDh51obUgu-KejUqKrqqsYA",
+      "url": "https://docs.google.com/document/d/1fgZD4qba80zX0SXtauVutDh51obUgu-KejUqKrqqsYA",
+      "revisionId": "AIABs5-bq5WDb0DXIEQ0TehA833CSnQ_G9sBbpVJ0zqbz1L-BgBTrYZXOGkrD3smKxbhqZwreXR3rN3NtJnGqbWRa1cZRpKkjtP3SL9XaA",
+      "historicalParagraphsPreserved": 56,
+      "version": "Shop readiness v1.1",
+      "branchGuardApprovalReadback": true
+    },
+    {
+      "documentId": "18XblsSIayhh6pdr_f4cuo_Pvb51YduIYgH29-QmCrck",
+      "url": "https://docs.google.com/document/d/18XblsSIayhh6pdr_f4cuo_Pvb51YduIYgH29-QmCrck",
+      "revisionId": "AIABs597GRXg4xVgy-CmVTE863kGPbUQkL1epmaXeCofkukZLj97ZGic77AqHYCW8qnFXt5zJQGfr4-VWjDgVTUrZTMl6SFCSXgTRER2RA",
+      "historicalParagraphsPreserved": 94,
+      "version": "Design queue current",
+      "branchGuardApprovalReadback": true
+    },
+    {
+      "documentId": "1znsYYIDtzwvqK9-RRnbsUN61QmgxMFNO7Fb2cGE4DkI",
+      "url": "https://docs.google.com/document/d/1znsYYIDtzwvqK9-RRnbsUN61QmgxMFNO7Fb2cGE4DkI",
+      "revisionId": "AHj4eMRpXsj7FDjobzav0cRQAF-k9uvJm991YD65RNLgBnp5rSGllYp9jjHzpf64IBT4C8mLXgzuBesxe_5sQRHVwiVIPc5AGggptSl8oA",
+      "historicalParagraphsPreserved": 834,
+      "version": "Academy Master v1.102",
+      "branchGuardApprovalReadback": true
+    }
+  ],
+  "founderAcceptance": "pending; stop for review; no Prompt11",
+  "additionalCosts": "none incurred; future infrastructure/CMP quote unavailable and must be verified before approval"
+}
