@@ -1,3 +1,13 @@
 {
-  "crons": [{ "path": "/api/challenge/preview/cleanup", "schedule": "0 8 * * *" }]
+  "crons": [
+    {
+      "path": "/api/challenge/preview/cleanup",
+      "schedule": "0 8 * * *"
+    }
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "codex/2-shop-advertising-readiness": false
+    }
+  }
 }

@@ -14,3 +14,6 @@ npm-debug.*
 web-build/
 bcn-website/.next/
 bcn-website/node_modules/
+
+bcn-website/artifacts/
+bcn-website/*.tsbuildinfo
