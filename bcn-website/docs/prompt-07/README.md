@@ -1,5 +1,7 @@
 # Prompt 07 founder review packet
 
+December 12 founder decision: **conditionally accepted local development milestone**. Final functional acceptance awaits hosted testing and visual review. [Isolated test environment and exact cost proposal](ISOLATED_TEST_ENVIRONMENT_PROPOSAL.md); [ESLint investigation](ESLINT_RECOMMENDATION.md). No provisioning or deployment is authorized by this proposal.
+
 December 12, 2026. **Locally implemented and tested; not hosted or activated.**
 
 The Shop now has an owner-authorized private editorial workspace, versioned article drafts, archive/restore, actual-catalog product relationships, requested advertising controls, neutral article previews and an illustrative revenue calculator. The three existing public articles remain the publication source. There is no new publication operation or advertising transport.

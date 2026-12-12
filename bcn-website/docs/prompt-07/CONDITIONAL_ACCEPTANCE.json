@@ -1,0 +1,58 @@
+{
+  "date": "2026-12-12",
+  "decision": "Conditionally accepted as a completed local development milestone",
+  "authority": "Founder Review — Prompt07, direct user instruction",
+  "applicationSource": "8e58981ef3dd614c277e8e25aef4c81fc469dea7",
+  "savedMilestone": "bbd328430e9ef3aea6e4a7629f023e432877c141",
+  "finalFunctionalAcceptance": "Pending hosted testing and founder visual review",
+  "proposal": "ISOLATED_TEST_ENVIRONMENT_PROPOSAL.md",
+  "supabase": {
+    "organization": "eqwmkjdcyvwedqjkcbby",
+    "plan": "pro",
+    "quoteSelectionApproved": true,
+    "projectQuote": {
+      "amount": 10,
+      "currency": "USD",
+      "recurrence": "monthly",
+      "qualification": "monthly compute budget estimate; published Micro compute is hourly"
+    },
+    "hourlyMicroRate": 0.01344,
+    "hours730": 9.8112,
+    "hours744": 9.99936,
+    "branchQuote": {
+      "hourly": 0.01344,
+      "recommended": false
+    },
+    "provisioned": false
+  },
+  "vercel": {
+    "team": "team_OzxbCF2PLpqfHA8EfDp269y7",
+    "existingPlan": "Pro",
+    "planEvidence": "Read-only live billing page team label, 2026-12-12",
+    "additionalSubscriptionOrSeat": 0,
+    "billingAPI": "404 Plan not found; invoices/remaining credits unavailable",
+    "projectCreated": false
+  },
+  "oneTimeProviderFees": 0,
+  "recommendedMonthlyBaseBudgetUSD": 10,
+  "suggestedVariableAllowanceUSD": 5,
+  "variableAllowanceApproved": false,
+  "usageAndTaxes": "Not a guaranteed flat total or provider hard cap",
+  "freeAlternative": "Separate approved Supabase Free organization/project, quota eligibility to verify; existing Vercel Pro; $0 additional base, limits/pausing apply",
+  "execution": "Proposal only; stop for approval",
+  "preservedGuards": [
+    "bcn-website/vercel.json",
+    "web-dashboard/vercel.json"
+  ],
+  "lint": {
+    "cause": "next lint points to missing project-owned ESLint/config packages and config file",
+    "proposed": [
+      "eslint@9.39.2",
+      "eslint-config-next@15.5.20",
+      "@eslint/eslintrc@3.3.1"
+    ],
+    "registryMetadataVerified": true,
+    "installed": false,
+    "fullProjectLintFixed": false
+  }
+}

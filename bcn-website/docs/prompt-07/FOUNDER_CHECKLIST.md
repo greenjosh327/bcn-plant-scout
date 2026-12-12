@@ -1,4 +1,5 @@
-# Founder acceptance — pending
+# Founder acceptance — conditional local milestone
+December 12, 2026 founder decision: **Prompt07 is conditionally accepted as a completed local development milestone. Final functional acceptance remains pending hosted testing and founder visual review.** The checklist below retains its unperformed items; none is checked by this conditional decision. See [the isolated testing proposal](ISOLATED_TEST_ENVIRONMENT_PROPOSAL.md) and [lint recommendation](ESLINT_RECOMMENDATION.md). No infrastructure, spending, hosted migration or release is approved by this record.
 
 December 12, 2026. Local development review only. Academy Prompt 06 acceptance 10/10 is recorded separately and does not approve Shop hosting or advertising.
 
