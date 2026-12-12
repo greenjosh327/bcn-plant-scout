@@ -28,5 +28,10 @@
       "source": "/admin/:path*",
       "destination": "/"
     }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "codex/2-shop-advertising-readiness": false
+    }
+  }
 }

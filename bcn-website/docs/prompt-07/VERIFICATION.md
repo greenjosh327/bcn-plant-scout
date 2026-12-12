@@ -58,7 +58,7 @@ All three static public article definitions and pages remain unchanged. Only two
 
 ## Limitations and exact gates
 
-No safe hosted Shop test backend exists. Current Vercel previews share production service credentials. No deployment, hosted migration, provider connection, real transaction, public article/policy publication or DNS change occurred. Fresh real-owner hosted sign-in, provider reporting, actual checkout/payment/shipping, real consent withdrawal and hosted persistence remain unperformed.
+No safe hosted Shop test backend exists. Current Vercel previews share production service credentials. No Shop deployment, hosted migration, provider connection, real transaction, public article/policy publication or DNS change occurred. The initial shared-repository push did trigger a separate unchanged Scout Preview (target null), recorded below. Fresh real-owner hosted sign-in, provider reporting, actual checkout/payment/shipping, real consent withdrawal and hosted persistence remain unperformed.
 
 The production-mode local build and public read-only smoke checks do not prove future isolated hosting. Founder approval and a verified infrastructure quote precede provisioning; exact hosted schema approval and credential isolation precede migration/deployment. Do not infer cost authorization from the Academy project approval.
 
@@ -69,3 +69,9 @@ Use the isolated Shop checkout and normal `npm test`, `node node_modules/typescr
 Supplemental lint used the installed Academy tooling read-only with a temporary flat configuration, TypeScript parser, hooks rules and JavaScript correctness rules. The root Shop lint setup remains a separate baseline tooling repair. See `CHECKPOINT.json` for the final application/source checkpoint, draft PR and documentation synchronization receipt.
 
 The Shop vercel.json excludes only codex/2-shop-advertising-readiness from automatic Git deployments, preventing a review push from using the existing shared-service preview configuration. Existing cron definitions and all other branch behavior are preserved; no provider setting or sibling application configuration was changed. Official reference: https://vercel.com/docs/project-configuration/git-configuration .
+
+## Shared-repository preview side effect and approved resolution
+
+The initial review push generated separate Scout Preview `dpl_FtKUKMFbPjsgwkpRkX2gNLYXbW5s` (target null); no production promotion or Scout application change occurred. Shop automatic deployment was already excluded. The founder then explicitly approved adding the same exact-branch exclusion to `web-dashboard/vercel.json` and pushing the final receipt. Both config files were compared to the production baseline after removing only the new git property: existing cron definitions, headers and rewrites match. No other branch or provider setting changed. This is a scoped deployment-prevention change, not Scout development or hosted release authorization.
+
+Native handoff readback: existing Shop advertising brief v1.1, Academy Master v1.102 and design queue, required-revision writes and historical preservation verified. Academy Review remains v73. Receipt: CHECKPOINT.json. The saved code checkpoint remains 8e58981; subsequent guard/documentation commits do not change the tested Shop application.
