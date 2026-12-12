@@ -15,6 +15,7 @@ export function PlantScoutActivity({ token }: { token: string }) {
       if (current === generation.current) { setData(result); setMessage(""); }
     } catch (error) { if (current === generation.current) { setData(null); setMessage((error as Error).message); } }
   }, [query, token]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Numeric cancellation counter must invalidate the latest request on cleanup; not a DOM ref.
   useEffect(() => { setData(null); void load(); const timer = setInterval(() => { if (document.visibilityState === "visible") void load(); }, 60000); return () => { generation.current++; clearInterval(timer); }; }, [load]);
   async function download() {
     setBusy(true);

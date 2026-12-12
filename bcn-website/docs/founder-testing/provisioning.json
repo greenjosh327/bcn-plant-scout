@@ -1,0 +1,39 @@
+{
+  "date": "2026-12-12",
+  "name": "bcn-shop-founder-testing",
+  "purpose": "Reusable long-term private Shop testing, independent of Academy and production",
+  "vercel": {
+    "id": "prj_xaHSFSoM54ptcx0Mi6k5jTyrjX59",
+    "teamId": "team_OzxbCF2PLpqfHA8EfDp269y7",
+    "node": "24.x",
+    "framework": "nextjs",
+    "gitConnection": null,
+    "deployments": 0,
+    "customDomains": [],
+    "authentication": "all_except_custom_domains",
+    "previewEnvironmentKeys": [
+      "BCN_SHOP_ENVIRONMENT"
+    ],
+    "secretKeysInstalled": 0
+  },
+  "supabase": {
+    "ref": "dcpzupvqqzacviwgydsg",
+    "organization": "eqwmkjdcyvwedqjkcbby",
+    "region": "us-east-1",
+    "status": "ACTIVE_HEALTHY",
+    "compute": "Micro",
+    "createdAt": "2026-12-12T10:29:05.249611Z",
+    "publicTables": 0,
+    "authUsers": 0,
+    "storageBuckets": 0,
+    "hostedApplicationMigrations": 0
+  },
+  "approval": {
+    "computeBudgetUsd": 10,
+    "additionalUsageBudgetUsd": 5,
+    "totalOperatingBudgetUsdBeforeTax": 15,
+    "providerEnforcedCap": false
+  },
+  "productionChanged": false,
+  "academyServicesReused": false
+}

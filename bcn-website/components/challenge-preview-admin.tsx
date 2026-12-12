@@ -16,6 +16,7 @@ export function ChallengePreviewAdmin({ token }: { token: string }) {
       if (id === generation.current) { setReport(body); setMessage(""); }
     } catch (error) { if (id === generation.current) { setReport(null); setMessage((error as Error).message); } }
   }, [params, token]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Numeric cancellation counter must invalidate the latest request on cleanup; not a DOM ref.
   useEffect(() => { setReport(null); const timer = setTimeout(() => void load(), 300); return () => { clearTimeout(timer); generation.current++; }; }, [load]);
   useEffect(() => { const timer = setInterval(() => { if (document.visibilityState === "visible") void load(); }, 60000); return () => clearInterval(timer); }, [load]);
   async function download() {

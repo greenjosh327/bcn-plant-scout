@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { useCallback, useEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import type { Session } from "@supabase/supabase-js";
 
 import { GiveawayAnalytics } from "@/components/giveaway-analytics";
@@ -518,7 +518,7 @@ export function AdminCatalogEditor({ initialTab = "orders" }: { initialTab?: Adm
     return stats;
   }, [products, variants]);
 
-  function getInventoryForProduct(product: CatalogProduct) {
+  const getInventoryForProduct = useCallback((product: CatalogProduct) => {
     if (product.product_type === "bundle") {
       return getAdminBundleAvailability(product.id, bundleComponents, products, variants).available;
     }
@@ -528,20 +528,20 @@ export function AdminCatalogEditor({ initialTab = "orders" }: { initialTab?: Adm
     const stats = productVariantStats.get(product.id);
     if (stats && stats.active > 0) return stats.inventory;
     return Math.max(0, Number(product.inventory) || 0);
-  }
+  }, [bundleComponents, products, variants, productVariantStats]);
 
-  function productNeedsPhoto(product: CatalogProduct) {
+  const productNeedsPhoto = useCallback((product: CatalogProduct) => {
     return (productImageCounts.get(product.id) ?? 0) === 0;
-  }
+  }, [productImageCounts]);
 
-  function productIsSoldOut(product: CatalogProduct) {
+  const productIsSoldOut = useCallback((product: CatalogProduct) => {
     return product.active && getInventoryForProduct(product) <= 0;
-  }
+  }, [getInventoryForProduct]);
 
-  function productIsLowStock(product: CatalogProduct) {
+  const productIsLowStock = useCallback((product: CatalogProduct) => {
     const inventory = getInventoryForProduct(product);
     return product.active && inventory > 0 && inventory <= LOW_STOCK_THRESHOLD;
-  }
+  }, [getInventoryForProduct]);
 
   const catalogStats = useMemo(() => {
     let productsWithoutPhotos = 0;
@@ -578,7 +578,7 @@ export function AdminCatalogEditor({ initialTab = "orders" }: { initialTab?: Adm
       lowStockVariants,
       soldOutVariants
     };
-  }, [products, variants, productImageCounts, productVariantStats, bundleComponents]);
+  }, [products, variants, productImageCounts, getInventoryForProduct]);
 
   const filteredProducts = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -605,7 +605,57 @@ export function AdminCatalogEditor({ initialTab = "orders" }: { initialTab?: Adm
       if (catalogSort === "active") return Number(b.active) - Number(a.active) || nameSort;
       return nameSort;
     });
-  }, [products, search, catalogFilter, catalogSort, productImageCounts, productVariantStats, bundleComponents, variants]);
+  }, [products, search, catalogFilter, catalogSort, productNeedsPhoto, productIsLowStock, productIsSoldOut]);
+
+  const loadCatalog = useCallback(async () => {
+    if (!supabase) return;
+    setMessage("Loading catalog...");
+    const [
+      { data: productRows, error: productError },
+      { data: variantRows, error: variantError },
+      { data: bundleComponentRows, error: bundleComponentError },
+      { data: imageRows, error: imageError },
+      { data: packagePresetRows, error: packagePresetError }
+    ] = await Promise.all([
+      supabase.from("products").select("*").order("name", { ascending: true }),
+      supabase.from("product_variants").select("*").order("name", { ascending: true }),
+      supabase.from("bundle_components").select("*").order("sort_order", { ascending: true }),
+      supabase.from("product_images").select("*").order("sort_order", { ascending: true }),
+      supabase.from("shipping_package_presets").select("*").order("sort_order", { ascending: true })
+    ]);
+
+    if (productError || variantError || bundleComponentError || imageError || packagePresetError) {
+      setMessage(productError?.message ?? variantError?.message ?? bundleComponentError?.message ?? imageError?.message ?? packagePresetError?.message ?? "Could not load catalog.");
+      return;
+    }
+
+    setProducts((productRows ?? []) as CatalogProduct[]);
+    setVariants((variantRows ?? []) as CatalogVariant[]);
+    setBundleComponents((bundleComponentRows ?? []) as CatalogBundleComponent[]);
+    setImages((imageRows ?? []) as CatalogImage[]);
+    setPackagePresets((packagePresetRows ?? []) as ShippingPackagePreset[]);
+    setSelectedId((current) => current ?? productRows?.[0]?.id ?? null);
+    setMessage(`Loaded ${productRows?.length ?? 0} products.`);
+  }, []);
+
+  const verifyAdminAndLoad = useCallback(async (nextSession: Session) => {
+    if (!supabase) return;
+    setState("checking");
+    const { data: admin, error } = await supabase
+      .from("bcn_admins")
+      .select("user_id")
+      .eq("user_id", nextSession.user.id)
+      .maybeSingle();
+
+    if (error || !admin) {
+      setState("not-admin");
+      setMessage(error?.message ?? "Signed in, but this account is not listed as a BCN admin.");
+      return;
+    }
+
+    setState("ready");
+    await loadCatalog();
+  }, [loadCatalog]);
 
   useEffect(() => {
     if (!hasSupabaseBrowserConfig() || !supabase) {
@@ -648,7 +698,7 @@ export function AdminCatalogEditor({ initialTab = "orders" }: { initialTab?: Adm
     });
 
     return () => listener.subscription.unsubscribe();
-  }, []);
+  }, [verifyAdminAndLoad]);
 
   useEffect(() => {
     if (!selected) return;
@@ -707,56 +757,6 @@ export function AdminCatalogEditor({ initialTab = "orders" }: { initialTab?: Adm
       show_host_species: selected.show_host_species !== false
     });
   }, [selected]);
-
-  async function verifyAdminAndLoad(nextSession: Session) {
-    if (!supabase) return;
-    setState("checking");
-    const { data: admin, error } = await supabase
-      .from("bcn_admins")
-      .select("user_id")
-      .eq("user_id", nextSession.user.id)
-      .maybeSingle();
-
-    if (error || !admin) {
-      setState("not-admin");
-      setMessage(error?.message ?? "Signed in, but this account is not listed as a BCN admin.");
-      return;
-    }
-
-    setState("ready");
-    await loadCatalog();
-  }
-
-  async function loadCatalog() {
-    if (!supabase) return;
-    setMessage("Loading catalog...");
-    const [
-      { data: productRows, error: productError },
-      { data: variantRows, error: variantError },
-      { data: bundleComponentRows, error: bundleComponentError },
-      { data: imageRows, error: imageError },
-      { data: packagePresetRows, error: packagePresetError }
-    ] = await Promise.all([
-      supabase.from("products").select("*").order("name", { ascending: true }),
-      supabase.from("product_variants").select("*").order("name", { ascending: true }),
-      supabase.from("bundle_components").select("*").order("sort_order", { ascending: true }),
-      supabase.from("product_images").select("*").order("sort_order", { ascending: true }),
-      supabase.from("shipping_package_presets").select("*").order("sort_order", { ascending: true })
-    ]);
-
-    if (productError || variantError || bundleComponentError || imageError || packagePresetError) {
-      setMessage(productError?.message ?? variantError?.message ?? bundleComponentError?.message ?? imageError?.message ?? packagePresetError?.message ?? "Could not load catalog.");
-      return;
-    }
-
-    setProducts((productRows ?? []) as CatalogProduct[]);
-    setVariants((variantRows ?? []) as CatalogVariant[]);
-    setBundleComponents((bundleComponentRows ?? []) as CatalogBundleComponent[]);
-    setImages((imageRows ?? []) as CatalogImage[]);
-    setPackagePresets((packagePresetRows ?? []) as ShippingPackagePreset[]);
-    setSelectedId((current) => current ?? productRows?.[0]?.id ?? null);
-    setMessage(`Loaded ${productRows?.length ?? 0} products.`);
-  }
 
   async function signIn() {
     if (!supabase) return;
@@ -1632,6 +1632,7 @@ export function AdminCatalogEditor({ initialTab = "orders" }: { initialTab?: Adm
                     {selectedImages.map((image) => (
                       <article key={image.id} className="rounded-md border border-pine/15 bg-sage/45 p-3">
                         {image.public_url ? (
+                          // eslint-disable-next-line @next/next/no-img-element -- Preserve direct owner-image previews without adding optimization.
                           <img className="h-40 w-full rounded-md object-cover" src={image.public_url} alt={image.alt_text ?? selected.name} />
                         ) : (
                           <div className="grid h-40 place-items-center rounded-md bg-white text-sm font-bold text-stone">No preview URL</div>
@@ -1715,11 +1716,7 @@ function AdminAnalyticsDashboard() {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
 
-  useEffect(() => {
-    void loadAnalytics();
-  }, [range]);
-
-  async function loadAnalytics() {
+  const loadAnalytics = useCallback(async () => {
     const accessToken = await getAdminAccessToken();
     if (!accessToken) {
       setMessage("Sign in again before loading analytics.");
@@ -1749,7 +1746,11 @@ function AdminAnalyticsDashboard() {
     } finally {
       setLoading(false);
     }
-  }
+  }, [range]);
+
+  useEffect(() => {
+    void loadAnalytics();
+  }, [loadAnalytics]);
 
   const totals = summary?.totals;
 

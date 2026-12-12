@@ -68,6 +68,7 @@ export function ShopEditorialPreview({
         Updated: {article.updatedDate || "Not entered"}
       </p>
       {article.image && (
+        // eslint-disable-next-line @next/next/no-img-element -- Private authored-image preview must not introduce optimization requests.
         <img
           src={article.image}
           alt={article.imageAlt}

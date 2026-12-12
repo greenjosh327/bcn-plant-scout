@@ -7,6 +7,8 @@ import { ShopAnalyticsPageView } from "@/components/shop-analytics-page-view";
 import { ChallengeAnalyticsBoundary } from "@/components/challenge-analytics-boundary";
 import { SiteHeader } from "@/components/site-header";
 import { buildRootMetadata } from "@/lib/seo";
+import { TestEnvironmentBanner } from "@/components/test-environment-banner";
+import { isShopFounderTesting } from "@/lib/test-environment";
 
 export const metadata: Metadata = buildRootMetadata();
 
@@ -18,7 +20,8 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en">
       <body>
-        <ChallengeAnalyticsBoundary>
+        <TestEnvironmentBanner />
+        {!isShopFounderTesting() && <ChallengeAnalyticsBoundary>
         {googleTagId ? (
           <>
             <Script
@@ -39,7 +42,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <Suspense fallback={null}>
           <ShopAnalyticsPageView />
         </Suspense>
-        </ChallengeAnalyticsBoundary>
+        </ChallengeAnalyticsBoundary>}
         <SiteHeader />
         {children}
         <Footer />

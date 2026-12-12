@@ -1,0 +1,46 @@
+{
+  "date": "2026-12-12",
+  "cleanNpmCi": "pass; independent real node_modules",
+  "lint": {
+    "errors": 0,
+    "warnings": 0
+  },
+  "typescript": "npx tsc --noEmit pass",
+  "application": {
+    "tests": 232,
+    "passed": 232,
+    "suites": 9
+  },
+  "localDatabase": {
+    "cleanReset": true,
+    "pgTapTests": 36,
+    "passed": 36,
+    "lint": "No schema errors found"
+  },
+  "optimizedFounderProfileBuild": "pass",
+  "staticBuiltHtml": {
+    "pages": 14,
+    "bannerPresent": 14
+  },
+  "relativeDocumentLinksChecked": 13,
+  "guardHashes": {
+    "bcn-website/vercel.json": {
+      "repositorySha256": "ffd147142926829517aa63c93dadfcf1d1afe276fce972d248a36f26ba5b90ce",
+      "workingFileSha256": "82f430402608c622f9d5774fc40f444fc987144dd0b354f40e1ff492a3a033c7",
+      "status": "Repository bytes unchanged; Windows checkout line endings normalized for comparison"
+    },
+    "web-dashboard/vercel.json": {
+      "repositorySha256": "a580e23f6eeb0812ca2e52eb96e3767813740f9bdb7175025200627c13fa4fe9",
+      "workingFileSha256": "4c9953c2238ecf4dc3428e98baf8f83b116b7c6540aca83f8019cf01152bb9f5",
+      "status": "Repository bytes unchanged; Windows checkout line endings normalized for comparison"
+    }
+  },
+  "hosted": {
+    "tables": 0,
+    "users": 0,
+    "buckets": 0,
+    "deployments": 0,
+    "functionalTesting": "Not performed; no deployment authorized"
+  },
+  "maintenanceWarning": "ESLint9.39.2 unsupported/deprecated; approved matching Next15 toolchain retained"
+}

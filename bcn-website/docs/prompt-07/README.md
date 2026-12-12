@@ -1,3 +1,5 @@
+December 12, 2026 — **Current successor:** approved long-term infrastructure is provisioned, ESLint repair locally verified, and exact migrations/identity/isolation remain gated. See [founder-testing handoff](../founder-testing/README.md). No hosted deployment. The entries below are preserved historical milestone status.
+
 # Prompt 07 founder review packet
 
 December 12 founder decision: **conditionally accepted local development milestone**. Final functional acceptance awaits hosted testing and visual review. [Isolated test environment and exact cost proposal](ISOLATED_TEST_ENVIRONMENT_PROPOSAL.md); [ESLint investigation](ESLINT_RECOMMENDATION.md). No provisioning or deployment is authorized by this proposal.

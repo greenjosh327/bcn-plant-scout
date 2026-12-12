@@ -126,7 +126,7 @@ export default async function ProductPage({ params, searchParams }: ProductPageP
           ) : null}
           {bundleComponents.length > 0 ? (
             <div className="mt-8 field-card p-4">
-              <h2 className="text-lg font-black text-pine">What's included</h2>
+              <h2 className="text-lg font-black text-pine">What&apos;s included</h2>
               <p className="mt-2 text-sm font-bold leading-6 text-stone">
                 Each species is packaged and labeled separately. They are not mixed together in one bag.
               </p>

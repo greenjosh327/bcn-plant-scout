@@ -1,0 +1,42 @@
+{
+  "date": "2026-12-12",
+  "status": "AWAITING SEPARATE FOUNDER APPROVAL; NOT APPLIED HOSTED",
+  "targetProjectRef": "dcpzupvqqzacviwgydsg",
+  "organization": "eqwmkjdcyvwedqjkcbby",
+  "requiredPublicTableCountBefore": 0,
+  "requiredAuthUsersBefore": 0,
+  "order": [
+    {
+      "order": 1,
+      "path": "founder-testing-db/supabase/migrations/20261212110151_founder_testing_catalog.sql",
+      "sha256": "4b10798222cf384400757a9d0bd01fa9401aeb7e0b48cf004bdfba5a13afbaa2"
+    },
+    {
+      "order": 2,
+      "path": "founder-testing-db/supabase/migrations/20261212110153_founder_testing_editorial.sql",
+      "sha256": "7a3c8878a64b9958467678ea4ec5e27badbab064db0422d339ed99022eea2a6d"
+    },
+    {
+      "order": 3,
+      "path": "founder-testing-db/supabase/migrations/20261212110224_founder_testing_fixtures.sql",
+      "sha256": "66cde737adaa4ad801bd01e5fd798d314e59697418a15149431d0040b02fd6ad"
+    }
+  ],
+  "expectedAfter": {
+    "publicTables": 7,
+    "products": 2,
+    "variants": 1,
+    "admins": 0,
+    "authUsers": 0,
+    "editorialRecords": 0,
+    "editorialHistory": 0
+  },
+  "localValidation": {
+    "freshReset": true,
+    "pgTapTests": 36,
+    "passed": 36,
+    "schemaLint": "No schema errors found"
+  },
+  "identityApproval": "Separate; these SQL files do not enroll users or owners",
+  "rollback": "See MIGRATION_APPROVAL.md; no hosted reset or automatic down migration authorized"
+}

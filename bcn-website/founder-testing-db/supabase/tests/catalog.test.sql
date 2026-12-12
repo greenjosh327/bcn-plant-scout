@@ -1,0 +1,24 @@
+-- Only disposable bcn-shop-founder-testing-local; all identities below roll back.
+begin;
+create extension if not exists pgtap;
+select plan(12);
+select is((select count(*) from public.products),2::bigint,'exactly two fictional products');
+select is((select count(*) from public.product_variants),1::bigint,'one fictional variant');
+select is((select count(*) from auth.users),0::bigint,'migrations create no hosted identities');
+select is((select count(*) from public.shop_editorial_records),0::bigint,'migrations publish no articles or configuration');
+select is((select count(*) from pg_class where oid in('public.bcn_admins'::regclass,'public.products'::regclass,'public.product_variants'::regclass,'public.product_images'::regclass,'public.bundle_components'::regclass) and relrowsecurity),5::bigint,'all catalog tables have RLS');
+insert into auth.users(id,email)values('73000000-0000-4000-8000-000000000001','fictional.owner@example.test'),('73000000-0000-4000-8000-000000000002','fictional.student@example.test');
+insert into public.bcn_admins(user_id)values('73000000-0000-4000-8000-000000000001');
+set local role anon;
+select throws_ok('select count(*) from public.products','42501',null,'anonymous catalog read denied');
+set local role authenticated;
+set local request.jwt.claims='{"sub":"73000000-0000-4000-8000-000000000002","role":"authenticated"}';
+select is((select count(*) from public.products),0::bigint,'ordinary account sees no private catalog');
+select is((select count(*) from public.bcn_admins),0::bigint,'ordinary account sees no owner membership');
+select throws_ok($$insert into public.bcn_admins(user_id)values('73000000-0000-4000-8000-000000000002')$$,'42501',null,'ordinary account cannot grant itself membership');
+set local request.jwt.claims='{"sub":"73000000-0000-4000-8000-000000000001","role":"authenticated"}';
+select is((select count(*) from public.products),2::bigint,'owner reads fictional catalog');
+select throws_ok($$update public.products set price=99 where id='test-product-available'$$,'42501',null,'catalog mutation is not part of private editorial grant');
+select is((select count(*) from public.bcn_admins),1::bigint,'owner reads its own membership');
+select * from finish();
+rollback;

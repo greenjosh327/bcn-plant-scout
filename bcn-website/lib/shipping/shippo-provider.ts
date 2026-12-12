@@ -426,7 +426,7 @@ export async function getShippoQuoteRates(input: {
   let shipFromAddress: ShippingAddress;
   try {
     shipFromAddress = getShipFromAddress(input.settings);
-  } catch (error) {
+  } catch {
     console.warn("Shippo live rates skipped: invalid sender configuration.");
     return {
       providerAvailable: false,

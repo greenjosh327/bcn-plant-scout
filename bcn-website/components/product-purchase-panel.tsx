@@ -9,7 +9,7 @@ import { productToGoogleAnalyticsItem } from "@/lib/marketing/google-analytics";
 import type { Product } from "@/lib/types";
 
 export function ProductPurchasePanel({ product, initialVariantKey }: { product: Product; initialVariantKey?: string }) {
-  const options = product.variations ?? [];
+  const options = useMemo(() => product.variations ?? [], [product.variations]);
   const firstAvailable = options.find((option) => getProductAvailableInventory(product, option) > 0) ?? options[0];
   const [selectedKey, setSelectedKey] = useState(initialVariantKey ?? (firstAvailable ? getVariationKey(firstAvailable) : ""));
 

@@ -14,6 +14,7 @@ export function GiveawayAnalytics({ getAccessToken }: { getAccessToken: () => Pr
       if (current === generation.current) { setReport(result.report); setError(""); }
     } catch (failure) { if (current === generation.current) { setReport(null); setError((failure as Error).message); } }
   }, [getAccessToken]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Numeric cancellation counter must invalidate the latest request on cleanup; not a DOM ref.
   useEffect(() => { void load(); return () => { generation.current++; }; }, [load]);
   return <section className="field-card p-5"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-2xl font-black text-pine">Weekly Giveaway analytics</h2><div className="flex flex-wrap gap-3"><a className="button button-secondary" href="/admin/challenge">Review giveaway participants</a><button className="button button-secondary" onClick={() => void load()}>Refresh giveaway metrics</button></div></div>
     {error ? <p role="status" className="mt-4">{error}</p> : null}

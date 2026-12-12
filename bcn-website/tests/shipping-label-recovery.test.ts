@@ -29,7 +29,7 @@ function fakeDB() {
   const attempts: any[] = []; const writes: any[] = [];
   const tables: any = { orders: [order], shipping_label_attempts: attempts };
   const db: any = { from(table: string) {
-    let mode = "select", patch: any, filters: Array<(r: any) => boolean> = [];
+    let mode = "select", patch: any; const filters: Array<(r: any) => boolean> = [];
     const query: any = {
       select() { return query; }, eq(k: string, v: any) { filters.push(r => r[k] === v); return query; },
       in(k: string, v: any[]) { filters.push(r => v.includes(r[k])); return query; },

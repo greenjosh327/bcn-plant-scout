@@ -24,9 +24,6 @@ function isPositive(value: number | null | undefined): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
-function itemKey(item: ShippingCartItem) {
-  return `${item.productId}:${item.variantKey ?? ""}`;
-}
 
 function getPreset(item: ShippingCartItem, presets: ShippingPackagePreset[]) {
   if (!item.preferredPackageId) return null;

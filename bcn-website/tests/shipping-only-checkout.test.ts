@@ -40,7 +40,7 @@ function harness(change:any={}){
  const option={id:'usps_ground_advantage',methodCode:'usps_ground_advantage',displayName:'USPS Ground Advantage',amountCents:549,currency:'usd',provider:'shippo',trackingIncluded:true,packageCount:1,checkoutSupported:true,rateMode:'live_rate_required',...change.option};
  const row={id:'synthetic-quote',quote_status:'open',expires_at:new Date(Date.now()+60000).toISOString(),destination_address:address,address_validation_status:'valid',available_options:[option],cart_fingerprint:createShippingQuoteFingerprint({shippingItems:[item],packagePlan:p,destinationAddress:address}),...change.row};
  const query:any={select:()=>query,eq:()=>query,is:()=>query,maybeSingle:async()=>({data:row,error:null}),update:()=>{writes++;return query;},single:async()=>({data:{...row,selected_option:option},error:null})};
- const actual=createRequire(import.meta.url);const module={exports:{}};
+ const actual=createRequire(import.meta.url);const sandboxModule = {exports:{}};
  const source=ts.transpileModule(readFileSync('app/api/checkout/route.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
  const req=(name:string)=>{
   if(name==='stripe')return class{checkout={sessions:{create:async(params:any)=>{sessions++;payload=params;return{id:'synthetic-session',url:'https://example.test/checkout'};}}};};
@@ -49,8 +49,8 @@ function harness(change:any={}){
   if(name.endsWith('/shipping/checkout-cart'))return{...actual(path.resolve('lib/shipping/checkout-cart.ts')),buildCheckoutCart:async()=>cart};
   return actual(name.startsWith('@/')?path.resolve(name.slice(2)+'.ts'):name);
  };
- vm.runInNewContext(source,{module,exports:module.exports,require:req,process:{env:{STRIPE_SECRET_KEY:'synthetic_test_only'}},Request,Response,URL,Date,console:{error:()=>{}}});
- return{post:(module.exports as any).POST,option,get state(){return{writes,sessions,payload};}};
+ vm.runInNewContext(source,{ module: sandboxModule,exports:sandboxModule.exports,require:req,process:{env:{STRIPE_SECRET_KEY:'synthetic_test_only'}},Request,Response,URL,Date,console:{error:()=>{}}});
+ return{post:(sandboxModule.exports as any).POST,option,get state(){return{writes,sessions,payload};}};
 }
 test('real checkout handler requires shipping quote, complete address and a current supported option',async()=>{
  const h=harness();const r=await h.post(request({fulfillment:'shipping',shippingQuoteId:'synthetic-quote',selectedShippingOptionId:'usps_ground_advantage',destinationAddress:address}));
