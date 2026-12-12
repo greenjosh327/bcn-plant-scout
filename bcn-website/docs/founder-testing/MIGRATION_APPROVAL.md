@@ -7,7 +7,7 @@
 | Order | SQL | SHA-256 |
 |---|---|---|
 | 1 | [20261212110151_founder_testing_catalog.sql](../../founder-testing-db/supabase/migrations/20261212110151_founder_testing_catalog.sql) | `4b10798222cf384400757a9d0bd01fa9401aeb7e0b48cf004bdfba5a13afbaa2` |
-| 2 | [20261212110153_founder_testing_editorial.sql](../../founder-testing-db/supabase/migrations/20261212110153_founder_testing_editorial.sql) | `7a3c8878a64b9958467678ea4ec5e27badbab064db0422d339ed99022eea2a6d` |
+| 2 | [20261212110153_founder_testing_editorial.sql](../../founder-testing-db/supabase/migrations/20261212110153_founder_testing_editorial.sql) | `7ec55944619bffc40c7c12554836da57f9bb03948ae9d409003896f3ff79494f` |
 | 3 | [20261212110224_founder_testing_fixtures.sql](../../founder-testing-db/supabase/migrations/20261212110224_founder_testing_fixtures.sql) | `66cde737adaa4ad801bd01e5fd798d314e59697418a15149431d0040b02fd6ad` |
 
 1. Catalog foundation retains the canonical catalog schema with only necessary compatibility fields and bundle links. Removes its public-read projection, enables RLS on all five catalog/membership tables, authenticated SELECT only with owner predicates; normal users cannot self-enroll. Server role retains access for existing server paths. The legacy owner-insert example is a comment only.

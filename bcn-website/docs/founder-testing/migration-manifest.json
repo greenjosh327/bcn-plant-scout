@@ -14,7 +14,7 @@
     {
       "order": 2,
       "path": "founder-testing-db/supabase/migrations/20261212110153_founder_testing_editorial.sql",
-      "sha256": "7a3c8878a64b9958467678ea4ec5e27badbab064db0422d339ed99022eea2a6d"
+      "sha256": "7ec55944619bffc40c7c12554836da57f9bb03948ae9d409003896f3ff79494f"
     },
     {
       "order": 3,
@@ -38,5 +38,6 @@
     "schemaLint": "No schema errors found"
   },
   "identityApproval": "Separate; these SQL files do not enroll users or owners",
-  "rollback": "See MIGRATION_APPROVAL.md; no hosted reset or automatic down migration authorized"
+  "rollback": "See MIGRATION_APPROVAL.md; no hosted reset or automatic down migration authorized",
+  "hashConvention": "Exact committed UTF-8 LF SQL bytes; enforced by directory .gitattributes. Previous mixed Windows line-ending hash is superseded."
 }
