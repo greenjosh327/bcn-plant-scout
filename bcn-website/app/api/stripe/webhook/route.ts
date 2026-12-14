@@ -281,7 +281,9 @@ async function createOrCompleteOrder(session: Stripe.Checkout.Session, stripe: S
         shipping_provider: selectedShippingOption?.provider ?? session.metadata?.shipping_provider ?? null,
         shipping_carrier: selectedShippingOption?.carrier ?? session.metadata?.shipping_carrier ?? null,
         shipping_service: selectedShippingOption?.serviceName ?? session.metadata?.shipping_service ?? null,
-        shipping_amount_cents: selectedShippingOption?.amountCents ?? session.total_details?.amount_shipping ?? null,
+        shipping_amount_cents: shippingQuote?.package_plan?.[0]?.seedV2
+          ? session.total_details?.amount_shipping ?? null
+          : selectedShippingOption?.amountCents ?? session.total_details?.amount_shipping ?? null,
         address_validation_status: shippingQuote?.address_validation_status ?? session.metadata?.address_validation_status ?? null,
         validated_shipping_address: shippingQuote?.validated_address ?? {},
         untracked_shipping_acknowledged: shippingQuote?.untracked_shipping_acknowledged ?? session.metadata?.untracked_shipping_acknowledged === "true",
@@ -366,7 +368,11 @@ async function createOrCompleteOrder(session: Stripe.Checkout.Session, stripe: S
   const quotedAddress = normalizeShippingAddress(shippingQuote?.destination_address ?? {});
   const addressMatches = (["street1","street2","city","state","zip","country"] as const)
     .every(key => paidAddress[key]?.toUpperCase() === quotedAddress[key]?.toUpperCase());
-  if (insertedHere && addressMatches && session.shipping_details?.name && session.payment_status === "paid" && shippingQuote?.package_plan?.[0]?.seedV2 &&
+  const planned = shippingQuote?.package_plan?.[0]?.seedV2?.inputs;
+  const itemsMatch = planned?.length && !lineItems.has_more && planned.length === orderItems.length &&
+    planned.every(item => orderItems.some(line => line.product_id === item.productId &&
+      (line.variant_id ?? "") === (item.variantKey ?? "") && line.quantity === item.quantity));
+  if (insertedHere && itemsMatch && addressMatches && session.shipping_details?.name && session.payment_status === "paid" && shippingQuote?.package_plan?.[0]?.seedV2 &&
       selectedShippingOption?.methodCode === "usps_ground_advantage" && shippingQuote.stripe_session_id === session.id &&
       session.total_details?.amount_shipping === selectedShippingOption.amountCents && inventory.status === "deducted") {
     try { await autoSeedLabel(supabase,orderId,{},session.livemode); }

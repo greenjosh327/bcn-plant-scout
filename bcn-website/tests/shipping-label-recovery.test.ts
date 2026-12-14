@@ -1,3 +1,9 @@
+import Stripe from "stripe";
+import {createRequire} from "node:module";
+import path from "node:path";
+import vm from "node:vm";
+import ts from "typescript";
+import {fixtures,seed} from "./seed-fixtures";
 import {buildShippingQuoteDraft} from "../lib/shipping/quote-builder";
 import {autoSeedLabel} from "../lib/shipping/label-recovery";
 import {planSeeds} from "../lib/shipping/seed-v2";
@@ -23,15 +29,16 @@ function environment(t: any) {
   delete process.env.SHIP_FROM_EMAIL; delete process.env.BCN_SHIP_FROM_EMAIL; delete process.env.BCN_SHIP_FROM_PHONE;
   t.after(() => { for (const k of Object.keys(process.env)) if (!(k in old)) delete process.env[k]; Object.assign(process.env, old); });
 }
-function fakeDB() {
+function fakeDB(webhookQuote?: Record<string,unknown>) {
   const order: any = { id, created_at: "2020-01-01T00:00:00Z", order_status: "new", payment_status: "paid", fulfillment_type: "shipping",
     shipping_provider: "shippo", shipping_method_code: "usps_ground_advantage", label_purchase_status: "failed",
     label_transaction_ids: ["failed-old"], label_urls: [], tracking_numbers: [], label_metadata: { purchases: [{ transactionId: "failed-old", status: "ERROR" }], keep: "history" },
     shippo_rate_ids: ["old-rate"], shippo_shipment_ids: ["old-shipment"], shipping_address: destination,
     package_plan: [pkg], total: 10.63, subtotal: 5, shipping_cost: 5.63, tax: 0, currency: "usd", stripe_payment_intent: "pi_preserved", inventory_deducted_at: "previous" };
   const attempts: any[] = []; const writes: any[] = [];
-  const tables: any = { orders: [order], shipping_label_attempts: attempts };
-  const db: any = { from(table: string) {
+  const tables: any = { orders: webhookQuote ? [] : [order], shipping_label_attempts: attempts,
+    shipping_quotes:[webhookQuote], order_items:[], products:[], product_variants:[] };
+  const db: any = { rpc:async()=>({data:{status:"deducted"},error:null}), from(table: string) {
     let mode = "select", patch: any; const filters: Array<(r: any) => boolean> = [];
     const query: any = {
       select() { return query; }, eq(k: string, v: any) { filters.push(r => r[k] === v); return query; },
@@ -42,17 +49,26 @@ function fakeDB() {
       then(resolve: any, reject: any) { return Promise.resolve(execute(false)).then(resolve, reject); }
     };
     function execute(single: boolean) {
+      if(mode==="insert" && table==="orders"){
+        const saved={id,label_purchase_status:"not_started",...patch};
+        tables.orders.push(saved);
+        return {data:structuredClone(saved),error:null};
+      }
+      if(mode==="insert" && table==="order_items"){
+        tables.order_items.push(...patch);
+        return {data:null,error:null};
+      }
       if (mode === "insert") {
         if (attempts.some(r => r.order_id === patch.order_id && ["preparing", "ready", "purchasing", "unknown"].includes(r.status))) return { data: null, error: { code: "23505" } };
         const row = { id: `attempt-${attempts.length}`, expires_at: new Date(Date.now()+900000).toISOString(), ...patch }; tables[table].push(row); return { data: structuredClone(row), error: null };
       }
       const rows = tables[table].filter((r: any) => filters.every(f => f(r)));
       if (mode === "update") { for (const row of rows) Object.assign(row, structuredClone(patch)); writes.push({ table, patch }); }
-      return { data: structuredClone(single ? rows[0] ?? null : rows), error: null };
+      return { data: structuredClone(single ? rows[0] ?? null : rows), error: null, count:rows.length };
     }
     return query;
   }};
-  return { db, order, attempts, writes };
+  return { db, order, attempts, writes, tables };
 }
 function dependencies(overrides: any = {}) {
   return { config: async () => ({ settings, packagePresets: [] }), transactions: async () => [], inspect: async () => [{ shipmentId: "old-shipment", hasEmail: false, hasPhone: false }],
@@ -180,26 +196,27 @@ test("durable recovery ledger has RLS, restricted grants and one active attempt 
 });
 test("paid seed webhook replays, competing requests, failed responses, voids and cost holds",async t=>{
   environment(t);
-  for (const mode of ["success","failed","uncertain","refunded","economy","expensive","freshHigh","legacy","unpaid"]) {
+  for (const mode of ["success","failed","uncertain","refunded","economy","expensive","freshHigh","exactLimit","disabled","legacy","unpaid"]) {
     const {db,order}=fakeDB();
-    const profile={code:"C",approved:true,capacity:2,flatCapacity:2,length:9,width:7,thickness:1,limit:10,tare:1,measuredOz:5,
+    const profile={code:"C",mailClass:"parcel",evidence:"fixture",approved:true,capacity:2,flatCapacity:2,length:9,width:7,thickness:1,limit:10,tare:1,measuredOz:5,
       packets:[{id:"p",variant:"100",count:2,depth:0.4,economy:false}]};
     const inputs=[{productId:"p",variantKey:"100",shippingEnabled:true,shippingClass:"seed_package",quantity:2,name:"American Persimmon",packedWeightOz:2}];
     if(mode!=="legacy"){
       order.package_plan=planSeeds(inputs as any,[profile as any]).packages;
-      order.package_plan[0].seedV2.postageCents=mode==="expensive"?801:570;
+      order.package_plan[0].seedV2.postageCents=mode==="expensive"?801:mode==="exactLimit"?800:570;
     }
     Object.assign(order,{label_metadata:{},label_transaction_ids:[],label_purchase_status:mode==="refunded"?"refunded":"not_started"});
     if(mode==="economy") order.shipping_method_code="economy_seed_untracked";
     if(mode==="unpaid") order.payment_status="unpaid";
     let calls=0;
-    const deps=dependencies({config:async()=>({settings:{...settings,shippoMode:"test",automaticLabelPurchase:true,seedProfiles:[profile]}}),
-      quote:async()=>{const result=await dependencies().quote();if(mode==="freshHigh") result.packageRates[0].rates[0].amountCents=801;return result;},
+    const deps=dependencies({config:async()=>({settings:{...settings,shippoMode:"test",automaticLabelPurchase:mode!=="disabled",seedProfiles:[profile]}}),
+      quote:async()=>{const result=await dependencies().quote();if(mode==="exactLimit") result.packageRates[0].rates[0].amountCents=800;if(mode==="freshHigh") result.packageRates[0].rates[0].amountCents=801;return result;},
       purchase:async()=>{calls++;if(mode==="uncertain") throw Error("timeout");
         const receipt=await dependencies().purchase();return mode==="failed"?{...receipt,status:"ERROR",labelUrl:"",trackingNumber:""}:receipt;}});
     await Promise.allSettled([autoSeedLabel(db,id,deps),autoSeedLabel(db,id,deps)]);
     await autoSeedLabel(db,id,deps);
-    assert.equal(calls,["success","failed","uncertain"].includes(mode)?1:0,mode);
+    assert.equal(calls,["success","exactLimit","failed","uncertain"].includes(mode)?1:0,mode);
+    if(mode==="exactLimit")assert.equal(order.label_metadata.postageCents,800);
     if(mode==="success"){assert.deepEqual(order.tracking_numbers,["fixture-track"]);assert.equal(order.label_metadata.postageCents,570);}
     if(mode==="freshHigh") assert.match(order.label_purchase_error,/8.01/);
   }
@@ -214,15 +231,70 @@ test("checkout uses one mock USPS quote for the full cart, with no fallback on m
   const input:any={fulfillment:"shipping",destinationAddress:destination,packagePresets:[],
     cart:{subtotalCents:1000,shippingItems:[{shippingClass:"seed_envelope",shippingEnabled:true,productId:"milk",
       quantity:5,packedWeightOz:0.1,name:"Milkweed",allowGroundAdvantage:true,shippingSurchargeCents:100}]},
-    settings:{...settings,seedProfiles:[{code:"A",approved:true,capacity:5,flatCapacity:5,length:7,width:4,
-      thickness:0.25,limit:3,tare:0.3,flexible:true,uniform:true,mailClass:"letter",
-      packets:[{id:"milk",variant:"",depth:0.04,economy:true}]}]}};
+    settings:{...settings,seedProfiles:fixtures}};
   for(const price of ["5.70","8.01"]){
     amount=price;
     const result=await buildShippingQuoteDraft(input);
     assert.deepEqual(result.availableOptions.map(o=>o.amountCents),[price==="5.70"?699:801,299]);
     assert.deepEqual(result.availableOptions[0].shippoRateIds,["r"]);
+    assert.equal(result.packagePlan.length,1);
+    assert.equal(result.packagePlan[0].economyPackage?.weightOz,1.05);
+    for(const id of ["ginkgo","buckeye","persimmon"]){
+      const mixed=await buildShippingQuoteDraft({...input,cart:{...input.cart,shippingItems:[seed(id,2)]}});
+      assert.equal(mixed.packagePlan.length,1);
+      assert.equal(mixed.availableOptions.length,id==="persimmon"?2:1);
+      assert.equal(mixed.availableOptions[0].methodCode,"usps_ground_advantage");
+    }
   }
   amount="";
   await assert.rejects(buildShippingQuoteDraft(input),/review required/);
+});
+test("signed Stripe webhook saves the selected package and buys once across replays",async t=>{
+  environment(t);
+  const actual=createRequire(import.meta.url);
+  const source=ts.transpileModule(readFileSync("app/api/stripe/webhook/route.ts","utf8"),{
+    compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}
+  }).outputText;
+  for(const mode of ["tracked","economy","changedQuantity","changedAddress","underpaid","aboveLimit"]){
+    const tracked=mode!=="economy";
+    const amount=tracked?(mode==="aboveLimit"?801:699):299;
+    const secret="whsec_fixture";
+    const session={id:"cs_test_seed",livemode:false,payment_status:"paid",currency:"usd",amount_subtotal:1000,amount_total:1000+amount,
+      metadata:{fulfillment:"shipping",checkout_policy:"shipping_only_v1",shipping_quote_id:"quote"},
+      total_details:{amount_shipping:mode==="underpaid"?500:amount,amount_tax:0},
+      shipping_details:{name:destination.name,address:{line1:destination.street1,city:destination.city,state:destination.state,
+        country:"US",postal_code:mode==="changedAddress"?"02111":destination.zip}}};
+    const stripe=new Stripe("sk_test_fixture",{apiVersion:"2025-02-24.acacia"});
+    stripe.checkout.sessions.retrieve=(async()=>session) as any;
+    stripe.checkout.sessions.listLineItems=(async()=>({has_more:false,data:[{
+      quantity:mode==="changedQuantity"?3:2,amount_subtotal:1000,
+      price:{product:{id:"prod_test",name:"American Persimmon 100",metadata:{product_id:"persimmon"}}}
+    }]})) as any;
+    const {db,tables}=fakeDB({id:"quote",stripe_session_id:session.id,destination_address:destination,
+      package_plan:planSeeds([seed("persimmon",2)],fixtures).packages,
+      selected_option:{methodCode:tracked?"usps_ground_advantage":"economy_seed_untracked",amountCents:amount,
+        provider:tracked?"shippo":"manual_usps_letter",postageCents:tracked?(amount===801?801:570):undefined}});
+    let posts=0;
+    const deps=dependencies({config:async()=>({settings:{...settings,shippoMode:"test",automaticLabelPurchase:true,seedProfiles:fixtures}}),
+      purchase:async()=>{posts++;return dependencies().purchase();}});
+    const req=(name:string)=>name==="stripe"?class{constructor(){return stripe;}}:
+      name.endsWith("/supabase-service")?{getSupabaseServiceClient:()=>db}:
+      name.endsWith("/label-recovery")?{autoSeedLabel:(client:any,key:string,_deps:unknown,live:boolean)=>autoSeedLabel(client,key,deps,live)}:
+      actual(name.startsWith("@/")?path.resolve(name.slice(2)):name);
+    const sandbox={exports:{} as any};
+    vm.runInNewContext(source,{module:sandbox,exports:sandbox.exports,require:req,process:{env:{STRIPE_SECRET_KEY:"sk_test_fixture",STRIPE_WEBHOOK_SECRET:secret}},Request,Response,URL,Date,console});
+    const payload=JSON.stringify({type:"checkout.session.completed",data:{object:session}});
+    const signature=stripe.webhooks.generateTestHeaderString({payload,secret});
+    for(const status of ["created","duplicate"]){
+      const response=await sandbox.exports.POST(new Request("https://example.test/api/stripe/webhook",{method:"POST",headers:{"stripe-signature":signature},body:payload}));
+      assert.equal((await response.json()).status,status,mode);
+    }
+    assert.equal(tables.orders.length,1);
+    assert.equal(tables.order_items.length,1);
+    assert.equal(tables.orders[0].package_plan.length,1);
+    assert.equal(tables.orders[0].package_plan[0].packagePresetCode,tracked?"seed_v2_B":"seed_v2_A");
+    assert.equal(tables.orders[0].shipping_amount_cents,session.total_details.amount_shipping);
+    assert.equal(posts,mode==="tracked"?1:0,mode);
+    if(mode==="tracked")assert.deepEqual(tables.orders[0].tracking_numbers,["fixture-track"]);
+  }
 });

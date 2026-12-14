@@ -1,3 +1,5 @@
+import { fixtures,letter,flat,parcel,seed } from "./seed-fixtures";
+import {profiles as runtimeProfiles} from "../lib/shipping/seed-v2";
 import {planSeeds, seedOptions, type Profile} from "../lib/shipping/seed-v2";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -123,47 +125,72 @@ describe("BCN shipping quotes", () => {
 describe("measured seed shipping",()=>{
   const milk = item({name:"Common Milkweed 25",productId:"milk"});
   const other = item({name:"Aster",productId:"aster"});
-  const profiles:Profile[] = (["A","B"] as const).map(code=>({
-    code,approved:true,capacity:code==="A"?5:12,flatCapacity:code==="A"?5:12,
-    length:code==="A"?7:9,width:code==="A"?4:7,thickness:code==="A"?0.25:0.5,
-    tare:0.3,limit:8,flexible:true,uniform:true,mailClass:code==="A"?"letter":"flat",
-    packets:["milk","aster"].map(id=>({id,variant:"",depth:0.04,economy:true}))
-  }));
+  const profiles=fixtures;
   it("one and five packets fit A, eight mixed packets fit B",()=>{
     for(const quantity of [1,5,8]){
       const lines=quantity===8?[{...milk,quantity:4},{...other,quantity:4}]:[{...milk,quantity}];
       const plan=buildPackagePlan(lines,[],{...DEFAULT_SHIPPING_SETTINGS,seedProfiles:profiles});
       assert.equal(plan.packages.length,1);
-      assert.equal(plan.packages[0].packagePresetCode,quantity===8?"seed_v2_B":"seed_v2_A");
-      assert.ok(plan.packages[0].seedV2?.economy);
-      assert.equal(plan.packages[0].weightOz,0.3+quantity*0.05);
+      assert.equal(plan.packages[0].economyPackage?.packagePresetCode,quantity===8?"seed_v2_B":"seed_v2_A");
+      assert.ok(plan.packages[0].economyPackage?.seedV2?.economy);
+      assert.equal(plan.packages[0].economyPackage?.weightOz,quantity===8?1.8:quantity===5?1.05:0.45);
     }
   });
   it("keeps a thin letter separate from the Ground Advantage mailer",()=>{
-    const plan=planSeeds([milk],[{...profiles[0],thickness:0.15},profiles[1]]);
+    const plan=planSeeds([milk],[{...profiles[0],thickness:0.15},parcel]);
     assert.equal(plan.packages[0].packagePresetCode,"seed_v2_B");
     assert.equal(plan.packages[0].economyPackage?.packagePresetCode,"seed_v2_A");
-    assert.equal(planSeeds([{...milk,scientificName:"Ginkgo biloba"}],profiles).packages[0].seedV2?.economy,false);
+    assert.equal(planSeeds([{...milk,scientificName:"Ginkgo biloba"}],profiles).packages[0].economyPackage,undefined);
   });
   it("withholds Economy and fails closed on missing physical evidence",()=>{
     for(const name of ["Ginkgo","Bottlebrush Buckeye","Aesculus parviflora","Ginkgo biloba"]){
-      assert.equal(planSeeds([{...milk,name}],profiles).packages[0].seedV2?.economy,false);
+      assert.equal(planSeeds([{...milk,name}],profiles).packages[0].economyPackage,undefined);
     }
-    assert.equal(planSeeds([milk],profiles.map(p=>({...p,uniform:false}))).packages[0].seedV2?.economy,false);
-    for(const line of [{...milk,quantity:13},{...milk,packedWeightOz:null},{...milk,variantKey:"unknown"}]){
+    assert.equal(planSeeds([milk],profiles.map(p=>({...p,uniform:false}))).packages[0].economyPackage,undefined);
+    for(const line of [{...milk,quantity:13},{...milk,productId:"unmeasured",packedWeightOz:null},{...milk,variantKey:"unknown"}]){
       assert.ok(planSeeds([line],profiles).errors.length);
     }
   });
   it("uses one measured box for two Persimmon 100 packs or bulky mixed lots, actual rate above capacity",()=>{
-    const bulky=item({name:"American Persimmon 100",productId:"persimmon",shippingClass:"seed_package",packedWeightOz:2});
+    const bulky=item({name:"American Persimmon 100",productId:"persimmon",variantKey:"bulky",shippingClass:"seed_package",packedWeightOz:2});
     for(const lines of [[{...bulky,quantity:2}],[milk,bulky]]){
-      const box:Profile={...profiles[1],code:"C",flatCapacity:1,measuredOz:5,
-        packets:lines.map(i=>({id:i.productId,count:i.quantity,variant:"",depth:0.2,economy:false}))};
+      const box:Profile={...parcel,code:"C",flatCapacity:1,measuredOz:5,
+        packets:lines.map(i=>({id:i.productId,count:i.quantity,variant:i.variantKey??"",depth:0.2,economy:false}))};
       const plan=planSeeds(lines,[...profiles,box]);
       assert.equal(plan.packages.length,1);
       assert.equal(plan.packages[0].weightOz,5);
       assert.equal(seedOptions(plan.packages[0],{amountCents:570,shippoRateIds:["r"]} as never)[0].amountCents,570);
     }
+  });
+  it("never loads provisional or unapproved profiles from server configuration",t=>{
+    const old=process.env.BCN_SEED_PROFILES;
+    t.after(()=>{if(old===undefined)delete process.env.BCN_SEED_PROFILES;else process.env.BCN_SEED_PROFILES=old;});
+    for(const raw of ["","bad",JSON.stringify([...fixtures,{...parcel,evidence:"verified",approved:false}])]){
+      process.env.BCN_SEED_PROFILES=raw;
+      assert.deepEqual(runtimeProfiles(),[]);
+      assert.equal(buildPackagePlan([milk],[],{...DEFAULT_SHIPPING_SETTINGS,seedProfiles:runtimeProfiles()}).packages.length,0);
+    }
+  });
+  it("rejects letter and flat as parcels, narrow label faces and thin tracked packages",()=>{
+    for(const p of [letter,flat,{...parcel,thickness:0.25},{...parcel,code:"A" as const,width:3.625}]){
+      assert.equal(planSeeds([seed("milk",4)],[p]).packages.length,0);
+    }
+  });
+  it("checks mailpiece thickness, minimum capacity, combined weight and depth",()=>{
+    const economy=(quantity:number,p:Profile)=>planSeeds([seed("persimmon",quantity)],[p,parcel]).packages[0].economyPackage;
+    assert.equal(economy(2,letter)?.weightOz,1.3);
+    assert.equal(economy(2,{...letter,thickness:0.251}),undefined);
+    assert.equal(economy(4,letter),undefined);
+    assert.equal(economy(3,flat),undefined);
+    assert.equal(economy(4,flat)?.weightOz,2.6);
+    assert.equal(economy(10,flat),undefined);
+    assert.equal(economy(4,{...flat,thickness:0.751}),undefined);
+    assert.equal(planSeeds([seed("milk",12)],fixtures).packages[0].economyPackage?.weightOz,2.4);
+  });
+  it("rejects a tracked quote without physical approval before calling Shippo",async()=>{
+    await assert.rejects(buildShippingQuoteDraft({cart:cart([milk]),fulfillment:"shipping",destinationAddress,
+      packagePresets:DEFAULT_PACKAGE_PRESETS,settings:{...DEFAULT_SHIPPING_SETTINGS,seedProfiles:[],flatRateFallbackEnabled:true}}),
+      /No approved package/);
   });
   it("defaults to tracked, charges once and respects 800 cents",()=>{
     const pkg=planSeeds([milk],profiles).packages[0];

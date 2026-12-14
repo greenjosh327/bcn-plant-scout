@@ -22,9 +22,17 @@ test("actual Orders UI offers retry for an ERROR transaction and print only for 
   const component = (sandboxModule.exports as any).OrderDetailForTest;
   const render = (o: any) => renderToStaticMarkup(React.createElement(component, { order: o, labelPurchasing: false, labelVoiding: false, trackingRefreshing: false, inventoryReturning: false }));
   const seed = { ...order, label_purchase_status:"not_started", label_transaction_ids:[],label_metadata:{},
-    package_plan:[{packagePresetCode:"seed_v2_B",seedV2:{postageCents:801}}],shipping_amount_cents:801 };
+    package_plan:[{packagePresetCode:"seed_v2_B",lengthIn:9,widthIn:7,heightIn:1,weightOz:2,seedV2:{postageCents:801}}],shipping_amount_cents:801 };
   assert.match(render(seed), /Review and approve postage/);
   assert.match(render(seed), /Postage exceeds/);
+  assert.match(render(seed),/Ground Advantage parcel.*9 × 7 × 1 in.*2 oz/);
+  const mailed=render({...seed,order_status:"shipped",shipping_method_code:"economy_seed_untracked",
+    shipping_amount_cents:299,label_metadata:{mailedWithoutTrackingAt:"fixture",postageCents:125},
+    package_plan:[{packagePresetCode:"seed_v2_A",lengthIn:6.5,widthIn:3.625,heightIn:0.25,weightOz:1.3,seedV2:{}}]});
+  assert.match(mailed,/Mailed - No Tracking/);
+  assert.match(mailed,/Actual postage .*1.25.*Margin .*1.74/);
+  assert.match(mailed,/Record postage/);
+  assert.doesNotMatch(mailed,/Review and approve postage|Mark Shipped/);
   const economy = render({...seed,shipping_method_code:"economy_seed_untracked",shipping_amount_cents:299});
   assert.match(economy,/Mark Mailed/); assert.match(economy,/Print mailing address|Print Packing Slip/);
   assert.doesNotMatch(economy,/Review and approve postage|Retry Shipping Label/);

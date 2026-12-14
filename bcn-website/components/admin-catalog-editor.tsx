@@ -2696,6 +2696,7 @@ function OrderDetail({
   const labelEligibility = getLabelRetryEligibility(order);
   const refundEligibility = getLabelRefundEligibility(order);
   const plan = order.package_plan ?? [];
+  const pack = plan[0];
   const seed = plan[0]?.seedV2 as {postageCents?:number} | undefined;
   const collected = order.shipping_amount_cents ?? Math.round(Number(order.shipping_cost)*100);
   const actual = order.label_metadata?.postageCents;
@@ -2768,6 +2769,7 @@ function OrderDetail({
               {validationStatus ? <p>Address validation: {validationStatus}</p> : null}
               {order.untracked_shipping_acknowledged ? <p>Economy Seed Mail no-tracking acknowledged.</p> : null}
               <p>Collected {formatMoney(collected/100,order.currency)} · {plan.length || "Unknown"} {plan.length===1 ? "package" : "packages"} · {plan.map(p=>String(p.packagePresetCode || "Custom")).join(", ")}</p>
+              {seed && pack && [pack.lengthIn,pack.widthIn,pack.heightIn,pack.weightOz].every(value=>typeof value==="number") && <p>{economy ? "USPS First-Class Mail" : "Ground Advantage parcel"} · {String(pack.lengthIn)} × {String(pack.widthIn)} × {String(pack.heightIn)} in · {String(pack.weightOz)} oz</p>}
               <p>{typeof actual === "number" ? "Actual" : "Estimated"} postage {postage == null ? "pending" : formatMoney(postage/100,order.currency)} · Margin {postage == null ? "pending" : formatMoney((collected-postage)/100,order.currency)}</p>
               <p>Label: {economy ? (order.label_metadata?.mailedWithoutTrackingAt ? "Mailed - No Tracking" : "Manual USPS postage") : labelStatus}</p>
               {seed && !economy && !hasLabels && <p className="text-rust">Manual review required. {Number(postage)>800 ? "Postage exceeds $8." : ""} Check label history before approving postage.</p>}

@@ -7,6 +7,9 @@ import type {
 
 export type Profile = {
   code: "A" | "B" | "C";
+  // Only physically verified profiles may enter via the runtime loader.
+  evidence: "verified" | "fixture";
+  minimum?: number;
   capacity: number;
   flatCapacity: number;
   length: number;
@@ -17,7 +20,7 @@ export type Profile = {
   approved: boolean;
   flexible?: boolean;
   uniform?: boolean;
-  mailClass?: "letter" | "flat";
+  mailClass?: "letter" | "flat" | "parcel";
   measuredOz?: number;
   // Physical tests approve each variant for this profile and its stacking allowance.
   packets: Array<{
@@ -33,7 +36,9 @@ export type Profile = {
 export function profiles(): Profile[] {
   try {
     const value = JSON.parse(process.env.BCN_SEED_PROFILES || "[]");
-    return Array.isArray(value) ? value : [];
+    return Array.isArray(value)
+      ? value.filter((p) => p?.approved === true && p.evidence === "verified")
+      : [];
   } catch {
     return [];
   }
@@ -51,7 +56,7 @@ function mailable(p: Profile, oz: number) {
       l <= 11.5 &&
       w >= 3.5 &&
       w <= 6.125 &&
-      h >= 0.009 &&
+      h >= (l > 6 || w > 4.25 ? 0.009 : 0.007) &&
       h <= 0.25 &&
       oz <= 3.5 &&
       l / w >= 1.3 &&
@@ -59,6 +64,7 @@ function mailable(p: Profile, oz: number) {
     );
   return (
     p.mailClass === "flat" &&
+    h >= 0.009 &&
     (l > 11.5 || w > 6.125 || h > 0.25) &&
     l <= 15 &&
     w <= 12 &&
@@ -84,7 +90,16 @@ export function planSeeds(
           positive,
         ) &&
         Number.isSafeInteger(p.capacity) &&
+        Number.isSafeInteger(p.flatCapacity) &&
+        p.flatCapacity >= 0 &&
+        p.flatCapacity <= p.capacity &&
+        (p.code !== "C" || p.mailClass === "parcel") &&
+        Number.isSafeInteger(p.minimum ?? 1) &&
+        (p.minimum ?? 1) >= 1 &&
+        count >= (p.minimum ?? 1) &&
         count <= p.capacity &&
+        count > 0 &&
+        p.width >= p.thickness &&
         p.length >= p.width &&
         (p.code !== "B" || (p.length === 9 && p.width === 7)) &&
         Array.isArray(p.packets),
@@ -103,7 +118,8 @@ export function planSeeds(
       const slot = p.packets.find(
         (s) => s?.id === i.productId && s.variant === (i.variantKey ?? ""),
       );
-      const oz = slot?.weightOz ?? i.packedWeightOz;
+      const oz =
+        slot?.weightOz === undefined ? i.packedWeightOz : slot.weightOz;
       if (
         !slot ||
         !positive(slot.depth) ||
@@ -128,6 +144,9 @@ export function planSeeds(
         );
       return true;
     });
+    // Normalize floating-point summation noise at measured boundaries.
+    weight = Number(weight.toPrecision(14));
+    depth = Number(depth.toPrecision(14));
     if (!fits || depth > p.thickness || weight > p.limit) continue;
     if (p.code === "C") {
       if (
@@ -175,9 +194,12 @@ export function planSeeds(
     if (pkg.seedV2?.economy && !economyPackage) economyPackage = pkg;
     if (
       !tracked &&
+      // BCN uses a 4 x 6 label. A flat that happens to be thick enough
+      // cannot be treated as a parcel without separate parcel approval.
+      p.mailClass === "parcel" &&
       p.length >= 6 &&
-      p.width >= 3 &&
-      p.thickness >= 0.25 &&
+      p.width >= 4 &&
+      p.thickness > 0.25 &&
       weight >= 0.1 &&
       weight <= 1120 &&
       p.length + 2 * (p.width + p.thickness) <= 130

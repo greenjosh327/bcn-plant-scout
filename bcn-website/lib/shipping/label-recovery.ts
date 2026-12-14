@@ -166,6 +166,10 @@ export async function purchaseLabelRecovery(db: SupabaseServiceClient, orderId: 
   const { data: attempt, error } = await db.from("shipping_label_attempts").select("*").eq("id", approval.proposalId).eq("order_id", orderId).maybeSingle();
   const proposal = attempt?.proposal as LabelProposal | undefined;
   if (error || !proposal || attempt.status !== "ready" || new Date(attempt.expires_at).getTime() <= Date.now()) throw new LabelRecoveryError("This label approval is missing, expired or already used. Prepare a fresh rate.");
+  if (order.package_plan[0]?.seedV2 && (proposal.rateIds.length !== 1 || !proposal.rateIds[0] ||
+      proposal.method !== "usps_ground_advantage" || proposal.currency !== "usd" || proposal.amountCents <= 0)) {
+    throw new LabelRecoveryError("Review the single-package Ground Advantage quote before buying postage.");
+  }
   if (proposal.amountCents !== approval.approvedAmountCents || proposal.fingerprint !== labelOrderFingerprint(order, settings)) {
     throw new LabelRecoveryError("The approved cost or shipping configuration changed. Prepare and approve a fresh rate.");
   }
@@ -233,7 +237,8 @@ export async function autoSeedLabel(db:SupabaseServiceClient,id:string,dependenc
   const settings = await config(deps);
   if (stripeLive !== (settings.shippoMode === "live") || !settings.allowedUspsServiceLevels.includes("usps_ground_advantage") || !settings.automaticLabelPurchase || !settings.groundAdvantageEnabled ||
       !getShippoToken()?.startsWith(settings.shippoMode === "live" ? "shippo_live_" : "shippo_test_")) return;
-  const proposal = await prepareLabelRecovery(db,id,deps);
+  const checked = {...deps,config:async()=>({settings,packagePresets:[]})};
+  const proposal = await prepareLabelRecovery(db,id,checked);
   if (proposal.existing) return;
   if (proposal.amountCents > 800 || proposal.rateIds.length !== 1 || !Number.isSafeInteger(proposal.amountCents) || proposal.amountCents <= 0) {
     await db.from("orders").update({label_purchase_error:"Review fresh postage of $" + (proposal.amountCents/100).toFixed(2) + " before purchase."})
@@ -241,5 +246,5 @@ export async function autoSeedLabel(db:SupabaseServiceClient,id:string,dependenc
     return;
   }
   await purchaseLabelRecovery(db,id,{proposalId:proposal.proposalId,approvedAmountCents:proposal.amountCents},
-    {...deps,config:async()=>({settings,packagePresets:[]})});
+    checked);
 }
