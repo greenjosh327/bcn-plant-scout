@@ -1,4 +1,4 @@
-import { planSeeds } from "./seed-v2";
+import { planSeeds, standardSeedPlan } from "./seed-v2";
 import { createHash } from "node:crypto";
 import type { SupabaseServiceClient } from "../admin-api";
 import { normalizeShippingAddress } from "./address";
@@ -21,6 +21,7 @@ export class LabelRecoveryError extends Error {
   constructor(message: string, public status = 409) { super(message); }
 }
 export type LabelProposal = {
+  packedOz?:number;
   rateIds: string[]; shipmentIds: string[]; amountCents: number; currency: "usd";
   method: string; fingerprint: string; previousSenders: Awaited<ReturnType<typeof inspectShippoSender>>;
 };
@@ -112,7 +113,16 @@ async function saveAttempt(db: SupabaseServiceClient, id: string, values: Row) {
   if (error) throw new LabelRecoveryError("Could not save label attempt. Its purchase lock remains protected; reconcile before retrying.", 503);
 }
 
-export async function prepareLabelRecovery(db: SupabaseServiceClient, orderId: string, dependencies: Partial<Dependencies> = {}) {
+function checkPackedWeight(order:RecoveryOrder, value:unknown) {
+  const pkg=order.package_plan[0];
+  if (!pkg?.seedV2?.weightLimit) return undefined;
+  if (typeof value!=="number" || !Number.isFinite(value) || value<=2 || value>pkg.weightOz) {
+    throw new LabelRecoveryError("Weigh the sealed 10 × 6 × 2 inch box. Enter its total ounces above 2 and at most 16, or hold for review.",400);
+  }
+  return value;
+}
+
+export async function prepareLabelRecovery(db: SupabaseServiceClient, orderId: string, dependencies: Partial<Dependencies> = {}, measuredOz?:unknown) {
   const deps = { ...defaults, ...dependencies };
   const order = await loadOrder(db, orderId);
   validateOrder(order);
@@ -120,17 +130,18 @@ export async function prepareLabelRecovery(db: SupabaseServiceClient, orderId: s
   verifySeedPlan(order,settings);
   const recovered = await reconcile(db, order, deps);
   if (recovered) return recovered;
+  const packedOz=checkPackedWeight(order,measuredOz);
   await db.from("shipping_label_attempts").update({ status: "expired" }).eq("order_id", orderId)
     .in("status", ["preparing", "ready"]).lt("expires_at", new Date().toISOString());
   const { data: ready } = await db.from("shipping_label_attempts").select("*").eq("order_id", orderId)
     .eq("status", "ready").gt("expires_at", new Date().toISOString()).maybeSingle();
-  if (ready?.proposal?.fingerprint === labelOrderFingerprint(order, settings)) return { existing: false as const, proposalId: ready.id, expiresAt: ready.expires_at, ...ready.proposal as LabelProposal };
+  if (ready?.proposal?.fingerprint === labelOrderFingerprint(order, settings) && ready.proposal.packedOz===packedOz) return { existing: false as const, proposalId: ready.id, expiresAt: ready.expires_at, ...ready.proposal as LabelProposal };
   if (ready) await saveAttempt(db, ready.id, { status: "expired" });
   const { data: attempt, error } = await db.from("shipping_label_attempts").insert({ order_id: orderId, status: "preparing" }).select("*").single();
   if (error || !attempt) throw new LabelRecoveryError(error?.code === "23505" ? "An active label approval or uncertain purchase already exists. Reconcile it before retrying." : "The durable label safety record is unavailable. Verify the shipping label migration before retrying.", error?.code === "23505" ? 409 : 503);
   try {
     const previousSenders = await deps.inspect(strings(order.shippo_shipment_ids));
-    const quote = await deps.quote({ settings, packages: order.package_plan as BuiltShippingPackage[],
+    const quote = await deps.quote({ settings, packages: packedOz ? [{...order.package_plan[0],weightOz:packedOz}] : order.package_plan,
       destinationAddress: normalizeShippingAddress(order.package_plan[0]?.seedV2 ? order.shipping_address : order.validated_shipping_address ?? order.shipping_address) });
     if (!quote.providerAvailable || !["validated", "corrected"].includes(quote.validationStatus)) {
       throw new LabelRecoveryError("A corrected shipment could not be quoted. Verify the shipping configuration and destination; no label was purchased.", 502);
@@ -142,7 +153,7 @@ export async function prepareLabelRecovery(db: SupabaseServiceClient, orderId: s
       if (!rate || !rate.rateId || !Number.isSafeInteger(rate.amountCents) || rate.amountCents <= 0) throw new LabelRecoveryError("A fresh equivalent USPS service rate is unavailable. No substitute service was selected.", 502);
       return rate;
     });
-    const proposal: LabelProposal = { rateIds: selected.map(r => r.rateId), shipmentIds: selected.map(r => r.shipmentId),
+    const proposal: LabelProposal = { ...(packedOz ? {packedOz}:{}), rateIds: selected.map(r => r.rateId), shipmentIds: selected.map(r => r.shipmentId),
       amountCents: selected.reduce((sum, r) => sum + r.amountCents, 0), currency: "usd", method: order.shipping_method_code,
       fingerprint: labelOrderFingerprint(order, settings), previousSenders };
     await saveAttempt(db, attempt.id, { status: "ready", proposal });
@@ -166,6 +177,7 @@ export async function purchaseLabelRecovery(db: SupabaseServiceClient, orderId: 
   const { data: attempt, error } = await db.from("shipping_label_attempts").select("*").eq("id", approval.proposalId).eq("order_id", orderId).maybeSingle();
   const proposal = attempt?.proposal as LabelProposal | undefined;
   if (error || !proposal || attempt.status !== "ready" || new Date(attempt.expires_at).getTime() <= Date.now()) throw new LabelRecoveryError("This label approval is missing, expired or already used. Prepare a fresh rate.");
+  checkPackedWeight(order,proposal.packedOz);
   if (order.package_plan[0]?.seedV2 && (proposal.rateIds.length !== 1 || !proposal.rateIds[0] ||
       proposal.method !== "usps_ground_advantage" || proposal.currency !== "usd" || proposal.amountCents <= 0)) {
     throw new LabelRecoveryError("Review the single-package Ground Advantage quote before buying postage.");
@@ -196,7 +208,7 @@ export async function purchaseLabelRecovery(db: SupabaseServiceClient, orderId: 
     const state = complete ? "purchased" : definite ? "failed" : "unknown";
     const { error: updateError } = await db.from("orders").update({ ...historyPatch(order, purchases, attempt.id),
       ...(complete && order.package_plan[0]?.seedV2 ? {label_metadata:{
-        ...historyPatch(order,purchases,attempt.id).label_metadata,postageCents:proposal.amountCents
+        ...historyPatch(order,purchases,attempt.id).label_metadata,postageCents:proposal.amountCents,packedOz:proposal.packedOz
       }} : {}),
       label_purchase_status: complete ? "purchased" : state === "unknown" ? "purchasing" : "failed",
       label_purchase_error: complete ? null : "The label was not fully completed. Provider reconciliation is required before another purchase.",
@@ -217,7 +229,9 @@ export async function purchaseLabelRecovery(db: SupabaseServiceClient, orderId: 
 function verifySeedPlan(order:RecoveryOrder, settings:ShippingSettings) {
   const pkg = order.package_plan[0];
   if (!pkg?.seedV2) return;
-  const fresh = planSeeds(pkg.seedV2.inputs, settings.seedProfiles ?? []).packages[0];
+  const fresh = pkg.seedV2.weightLimit
+    ? (settings.standardSeedShipping && standardSeedPlan(pkg.seedV2.inputs)?.packages[0])
+    : planSeeds(pkg.seedV2.inputs, settings.seedProfiles ?? []).packages[0];
   if (!fresh || order.package_plan.length !== 1 || fresh.packagePresetCode !== pkg.packagePresetCode ||
       fresh.weightOz !== pkg.weightOz || fresh.lengthIn !== pkg.lengthIn || fresh.widthIn !== pkg.widthIn ||
       fresh.heightIn !== pkg.heightIn || (order.label_refund_status && order.label_refund_status !== "not_requested")) {
@@ -229,7 +243,7 @@ function verifySeedPlan(order:RecoveryOrder, settings:ShippingSettings) {
 export async function autoSeedLabel(db:SupabaseServiceClient,id:string,dependencies:Partial<Dependencies>={},stripeLive=false) {
   const order = await loadOrder(db,id);
   const seed = order.package_plan?.[0]?.seedV2;
-  if (!seed || order.shipping_method_code !== "usps_ground_advantage" || order.payment_status !== "paid" ||
+  if (!seed || seed.weightLimit || order.shipping_method_code !== "usps_ground_advantage" || order.payment_status !== "paid" ||
       order.order_status !== "new" || order.label_purchase_status !== "not_started" ||
       order.label_transaction_ids?.length || order.label_purchased_at || order.label_metadata?.purchases?.length ||
       !seed.postageCents || !Number.isSafeInteger(seed.postageCents) || seed.postageCents < 1 || seed.postageCents > 800) return;

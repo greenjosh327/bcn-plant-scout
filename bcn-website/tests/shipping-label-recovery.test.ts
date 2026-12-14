@@ -6,7 +6,7 @@ import ts from "typescript";
 import {fixtures,seed,parcel} from "./seed-fixtures";
 import {buildShippingQuoteDraft} from "../lib/shipping/quote-builder";
 import {autoSeedLabel} from "../lib/shipping/label-recovery";
-import {planSeeds} from "../lib/shipping/seed-v2";
+import {planSeeds,standardSeedPlan} from "../lib/shipping/seed-v2";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -314,4 +314,64 @@ test("signed Stripe webhook saves the selected package and buys once across repl
     assert.equal(posts,mode==="tracked"?1:0,mode);
     if(mode==="tracked")assert.deepEqual(tables.orders[0].tracking_numbers,["fixture-track"]);
   }
+});
+const standardPacket = {...seed("prod_common-milkweed-seeds", 1), variantKey:"var_common-milkweed-25-2026"};
+test("confirmed standard profiles consolidate 1–10 and exclude unknown and bulky loads",()=>{
+  for(const quantity of [1,2,5,10]) {
+    const plan=standardSeedPlan([{...standardPacket,quantity}])!;
+    assert.equal(plan.packages.length,1);
+    const box=plan.packages[0];
+    assert.deepEqual([box.lengthIn,box.widthIn,box.heightIn,box.weightOz],[10,6,2,16]);
+    assert.ok(box.seedV2?.weightLimit);
+    const flat=box.economyPackage!;
+    assert.deepEqual([flat.lengthIn,flat.widthIn,flat.heightIn,flat.weightOz],[9,7,0.5,5]);
+    assert.ok(flat.seedV2?.economy);
+  }
+  assert.equal(standardSeedPlan([standardPacket,{...standardPacket,variantKey:"var_common-milkweed-100-2026",quantity:9}])?.packages.length,1);
+  for(const patch of [{name:"Bottlebrush Buckeye"},{scientificName:"Ginkgo biloba"},{variantKey:"new"},{quantity:11},{shippingClass:"seed_package" as const}]){
+    assert.equal(standardSeedPlan([{...standardPacket,...patch}]),undefined);
+  }
+});
+
+test("production standard checkout quotes the box once and exposes optional manual flat",async t=>{
+  environment(t);
+  const old=global.fetch;t.after(()=>{global.fetch=old;});
+  let count=0;
+  global.fetch=async(url,init)=>{
+    if(String(url).endsWith("addresses/"))return Response.json({...destination,object_id:"dest",validation_results:{is_valid:true,is_complete:true}});
+    assert.ok(String(url).endsWith("shipments/"));
+    const {parcels}=JSON.parse(String(init?.body));
+    assert.equal(parcels.length,1);
+    assert.equal(parcels[0].weight,"16");
+    count++;
+    return Response.json({object_id:"s",rates:[{object_id:"r",provider:"USPS",amount:"7.99",currency:"USD",servicelevel:{token:"usps_ground_advantage"}}]});
+  };
+  const result=await buildShippingQuoteDraft({fulfillment:"shipping",destinationAddress:destination,packagePresets:[],
+    settings:{...settings,standardSeedShipping:true,seedProfiles:[]},cart:{lines:[],items:[],subtotalCents:1000,shippingItems:[standardPacket]}});
+  assert.equal(count,1);
+  assert.deepEqual(result.availableOptions.map(o=>[o.methodCode,o.amountCents]),[["usps_ground_advantage",699],["economy_seed_untracked",299]]);
+  assert.equal(result.availableOptions[1].requiresUntrackedAcknowledgement,true);
+});
+test("limit-based shipments require actual sealed weight and separate admin approval",async t=>{
+  environment(t);
+  const {order,db}=fakeDB();
+  order.package_plan=standardSeedPlan([standardPacket])!.packages;
+  order.package_plan[0].seedV2.postageCents=699;
+  Object.assign(order,{label_metadata:{},label_transaction_ids:[],label_purchase_status:"not_started"});
+  const weights:number[]=[];
+  let buys=0;
+  const deps=dependencies({config:async()=>({settings:{...settings,shippoMode:"test",automaticLabelPurchase:true,standardSeedShipping:true,seedProfiles:[]}}),
+    quote:async(input:any)=>{weights.push(input.packages[0].weightOz);return dependencies().quote();},
+    purchase:async()=>{buys++;return dependencies().purchase();}});
+  await autoSeedLabel(db,id,deps);
+  for(const bad of [undefined,2,17,NaN,"4"])await assert.rejects(prepareLabelRecovery(db,id,deps,bad),/Weigh/);
+  const quote=await prepareLabelRecovery(db,id,deps,4);
+  const updated=await prepareLabelRecovery(db,id,deps,5);
+  assert.deepEqual(weights,[4,5]);
+  assert.equal(buys,0);
+  if(quote.existing||updated.existing)throw Error("unexpected purchase");
+  await assert.rejects(purchaseLabelRecovery(db,id,{proposalId:quote.proposalId,approvedAmountCents:570},deps),/expired/);
+  await purchaseLabelRecovery(db,id,{proposalId:updated.proposalId,approvedAmountCents:570},deps);
+  assert.equal(buys,1);
+  assert.equal(order.label_metadata.packedOz,5);
 });

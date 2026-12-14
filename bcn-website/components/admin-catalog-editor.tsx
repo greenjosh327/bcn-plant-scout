@@ -2322,8 +2322,15 @@ function AdminOrdersDashboard() {
     setLabelPurchasingOrderId(order.id);
     setMessage("Checking shipping configuration and label history...");
     try {
+      const needsWeight=(order.package_plan?.[0]?.seedV2 as {weightLimit?:boolean}|undefined)?.weightLimit;
+      const packedOz=needsWeight ? Number(window.prompt("Weigh the sealed 10 × 6 × 2 inch box. Total ounces including packaging (over 2 and up to 16):")) : undefined;
+      if (needsWeight && (!packedOz || packedOz<=2 || packedOz>16)) {
+        setMessage("Postage held. Verify the packed weight before requesting a rate.");
+        return;
+      }
       const prepared = await fetch(`/api/admin/orders/${order.id}/label/prepare`, {
-        method: "POST", headers: { Authorization: `Bearer ${accessToken}` }
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type":"application/json" },
+        body:JSON.stringify({packedOz})
       });
       const proposal = await prepared.json().catch(() => ({}));
       if (proposal.order) replaceOrder(proposal.order as ShopOrder);
@@ -2697,7 +2704,7 @@ function OrderDetail({
   const refundEligibility = getLabelRefundEligibility(order);
   const plan = order.package_plan ?? [];
   const pack = plan[0];
-  const seed = plan[0]?.seedV2 as {postageCents?:number} | undefined;
+  const seed = plan[0]?.seedV2 as {postageCents?:number;weightLimit?:boolean} | undefined;
   const collected = order.shipping_amount_cents ?? Math.round(Number(order.shipping_cost)*100);
   const actual = order.label_metadata?.postageCents;
   const postage = typeof actual === "number" ? actual : seed?.postageCents;
@@ -2769,9 +2776,10 @@ function OrderDetail({
               {validationStatus ? <p>Address validation: {validationStatus}</p> : null}
               {order.untracked_shipping_acknowledged ? <p>Economy Seed Mail no-tracking acknowledged.</p> : null}
               <p>Collected {formatMoney(collected/100,order.currency)} · {plan.length || "Unknown"} {plan.length===1 ? "package" : "packages"} · {plan.map(p=>String(p.packagePresetCode || "Custom")).join(", ")}</p>
-              {seed && pack && [pack.lengthIn,pack.widthIn,pack.heightIn,pack.weightOz].every(value=>typeof value==="number") && <p>{economy ? "USPS First-Class Mail" : "Ground Advantage parcel"} · {String(pack.lengthIn)} × {String(pack.widthIn)} × {String(pack.heightIn)} in · {String(pack.weightOz)} oz</p>}
+              {seed && pack && [pack.lengthIn,pack.widthIn,pack.heightIn,pack.weightOz].every(value=>typeof value==="number") && <p>{economy ? "USPS First-Class Mail" : "Ground Advantage parcel"} · {String(pack.lengthIn)} × {String(pack.widthIn)} × {String(pack.heightIn)} in · {seed.weightLimit && !order.label_metadata?.packedOz ? "up to " : ""}{String(order.label_metadata?.packedOz ?? pack.weightOz)} oz</p>}
               <p>{typeof actual === "number" ? "Actual" : "Estimated"} postage {postage == null ? "pending" : formatMoney(postage/100,order.currency)} · Margin {postage == null ? "pending" : formatMoney((collected-postage)/100,order.currency)}</p>
               <p>Label: {economy ? (order.label_metadata?.mailedWithoutTrackingAt ? "Mailed - No Tracking" : "Manual USPS postage") : labelStatus}</p>
+              {seed?.weightLimit && economy && <p>Before mailing, check the sealed flat is flexible, even, secure, at most ½ inch thick and at most 5 oz.</p>}
               {seed && !economy && !hasLabels && <p className="text-rust">Manual review required. {Number(postage)>800 ? "Postage exceeds $8." : ""} Check label history before approving postage.</p>}
               {seed && economy && order.payment_status==="paid" && ["new","shipped"].includes(order.order_status) &&
                 <button className="button button-secondary" onClick={()=>onMailEconomy(order)}>{order.order_status==="shipped" ? "Record postage" : "Mark Mailed - No Tracking"}</button>}

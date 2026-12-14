@@ -74,6 +74,7 @@ export type ShippingPackagePreset = {
 };
 
 export type ShippingSettings = {
+  standardSeedShipping?:boolean;
   seedProfiles?: import("./seed-v2").Profile[];
   shippoEnabled: boolean;
   shippoMode: "test" | "live";
@@ -189,7 +190,7 @@ export type ShippingPackageItem = {
 
 export type BuiltShippingPackage = {
   economyPackage?:BuiltShippingPackage;
-  seedV2?: {flat:boolean;economy:boolean;inputs:ShippingCartItem[];postageCents?:number};
+  seedV2?: {weightLimit?:boolean;flat:boolean;economy:boolean;inputs:ShippingCartItem[];postageCents?:number};
   packageIndex: number;
   packageKey: string;
   items: ShippingPackageItem[];

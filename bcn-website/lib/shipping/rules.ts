@@ -110,7 +110,7 @@ export function evaluateShippingRules(
   const seedEnvelopeQuantity = shippable.reduce((sum, item) => sum + item.quantity, 0);
   const seedEnvelopeWeight = shippable.reduce((sum, item) => sum + (item.packedWeightOz ?? 0) * item.quantity, 0);
   const economyEligible = settings.economySeedMailEnabled
-    && (packagePlan.packages[0]?.seedV2 ? (packagePlan.packages[0].economyPackage ?? packagePlan.packages[0]).seedV2?.economy : (allSeedEnvelope
+    && (packagePlan.packages[0]?.seedV2 ? (packagePlan.packages[0].economyPackage ?? packagePlan.packages[0]).seedV2?.economy : (!settings.standardSeedShipping && allSeedEnvelope
     && packageCount === 1
     && packagePlan.packages.every(pkg => pkg.packagePresetCode === "seed_envelope_4x6")
     && seedEnvelopeQuantity <= settings.maxSeedPacketsPerEconomyEnvelope

@@ -1,4 +1,4 @@
-import { planSeeds } from "./seed-v2";
+import { planSeeds, standardSeedPlan } from "./seed-v2";
 import type {
   BuiltShippingPackage,
   PackagePlanResult,
@@ -130,7 +130,11 @@ export function buildPackagePlan(
   settings: ShippingSettings
 ): PackagePlanResult {
   if (settings.seedProfiles && cartItems.length && cartItems.every(i=>["seed_envelope","seed_package"].includes(i.shippingClass))) {
-    return planSeeds(cartItems,settings.seedProfiles);
+    if (!settings.standardSeedShipping) return planSeeds(cartItems, settings.seedProfiles);
+    const standard = standardSeedPlan(cartItems);
+    if (standard) return standard;
+    // Preserve existing live carrier quotes for overflow and unverified loads.
+    // They cannot use Economy or automatic purchasing.
   }
   const errors: string[] = [];
   const packages: BuiltShippingPackage[] = [];

@@ -287,6 +287,7 @@ async function createOrCompleteOrder(session: Stripe.Checkout.Session, stripe: S
         address_validation_status: shippingQuote?.address_validation_status ?? session.metadata?.address_validation_status ?? null,
         validated_shipping_address: shippingQuote?.validated_address ?? {},
         untracked_shipping_acknowledged: shippingQuote?.untracked_shipping_acknowledged ?? session.metadata?.untracked_shipping_acknowledged === "true",
+        ...(selectedShippingOption?.warningText === "Package size requires manual review before mailing." ? {label_purchase_error:selectedShippingOption.warningText} : {}),
         package_plan: shippingQuote?.package_plan?.map(pkg=>selectedShippingOption?.methodCode==="economy_seed_untracked" && pkg.economyPackage ? pkg.economyPackage : pkg.seedV2 ? {
           ...pkg,economyPackage:undefined,seedV2:{...pkg.seedV2,postageCents:selectedShippingOption?.postageCents}
         } : pkg) ?? [],

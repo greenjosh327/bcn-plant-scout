@@ -11,7 +11,7 @@ export async function handleLabelRecovery(request: Request, orderId: string, act
     const db = dependencies.client();
     const admin = await dependencies.authorize(request, db);
     if ("error" in admin) return jsonError(admin.error || "Admin authorization failed.", admin.status || 403);
-    const result = action === "prepare" ? await prepareLabelRecovery(db, orderId) : await purchaseLabelRecovery(db, orderId, await request.json().catch(() => ({})));
+    const result = action === "prepare" ? await prepareLabelRecovery(db, orderId, {}, (await request.json().catch(()=>({})))?.packedOz) : await purchaseLabelRecovery(db, orderId, await request.json().catch(() => ({})));
     return NextResponse.json({ ...result, order: await selectOrderWithItems(db, orderId), labelPurchaseStatus: result.existing ? "purchased" : action === "purchase" ? "purchased" : "ready" });
   } catch (error) {
     if (error instanceof ShippingConfigurationError) return jsonError(error.message, 503);

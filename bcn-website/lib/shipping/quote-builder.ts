@@ -166,6 +166,8 @@ export async function buildShippingQuoteDraft(input: {
   const packagePlanResult = buildPackagePlan(input.cart.shippingItems, input.packagePresets, input.settings);
   if (packagePlanResult.errors.length && input.settings.seedProfiles && input.cart.shippingItems.every(i=>i.shippingClass.startsWith("seed_"))) throw new ShippingQuoteError(packagePlanResult.errors.join(" "));
   const seed = packagePlanResult.packages[0]?.seedV2;
+  const review = input.settings.standardSeedShipping && !seed &&
+    input.cart.shippingItems.every(i=>i.shippingClass.startsWith("seed_"));
   const rules = evaluateShippingRules(input.cart.shippingItems, packagePlanResult, input.settings, input.cart.subtotalCents);
   const hasPhysicalShipping = rules.hasPhysicalItems && !rules.digitalOnly;
   const messages: string[] = [];
@@ -205,12 +207,13 @@ export async function buildShippingQuoteDraft(input: {
     }
   }
 
-  const availableOptions = seed ? seedOptions(packagePlanResult.packages[0],liveOptions.get("usps_ground_advantage"),
+  const availableOptions = review ? Array.from(liveOptions.values()).map(o=>({...o,warningText:"Package size requires manual review before mailing."})) : seed ? seedOptions(packagePlanResult.packages[0],liveOptions.get("usps_ground_advantage"),
     shippingMethods.map(quoteOptionFromMethod).find(o=>o?.methodCode==="economy_seed_untracked") ?? undefined) : shippingMethods
     .map((method) => liveOptions.get(method.methodCode) ?? quoteOptionFromMethod(method))
     .filter((option): option is ShippingQuoteOption => Boolean(option));
 
   if (availableOptions.length === 0) {
+    if (review) throw new ShippingQuoteError("Manual shipping review required. No verified USPS rate for this package.");
     if (seed) throw new ShippingQuoteError("Manual shipping review required. A verified Ground Advantage rate is unavailable.");
     throw new ShippingQuoteError(getShippingBlockMessage(rules));
   }
