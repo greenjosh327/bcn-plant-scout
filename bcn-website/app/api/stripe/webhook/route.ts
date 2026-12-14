@@ -1,3 +1,5 @@
+import { normalizeShippingAddress } from "@/lib/shipping/address";
+import { autoSeedLabel } from "@/lib/shipping/label-recovery";
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
 import {orderFulfillmentFields} from "@/lib/shipping/shipping-only";
@@ -258,6 +260,7 @@ async function createOrCompleteOrder(session: Stripe.Checkout.Session, stripe: S
 
   let orderId = existingOrder?.id as string | undefined;
 
+  let insertedHere = false;
   if (!orderId) {
     const { data: insertedOrder, error: insertError } = await supabase
       .from("orders")
@@ -278,11 +281,16 @@ async function createOrCompleteOrder(session: Stripe.Checkout.Session, stripe: S
         shipping_provider: selectedShippingOption?.provider ?? session.metadata?.shipping_provider ?? null,
         shipping_carrier: selectedShippingOption?.carrier ?? session.metadata?.shipping_carrier ?? null,
         shipping_service: selectedShippingOption?.serviceName ?? session.metadata?.shipping_service ?? null,
-        shipping_amount_cents: selectedShippingOption?.amountCents ?? session.total_details?.amount_shipping ?? null,
+        shipping_amount_cents: shippingQuote?.package_plan?.[0]?.seedV2
+          ? session.total_details?.amount_shipping ?? null
+          : selectedShippingOption?.amountCents ?? session.total_details?.amount_shipping ?? null,
         address_validation_status: shippingQuote?.address_validation_status ?? session.metadata?.address_validation_status ?? null,
         validated_shipping_address: shippingQuote?.validated_address ?? {},
         untracked_shipping_acknowledged: shippingQuote?.untracked_shipping_acknowledged ?? session.metadata?.untracked_shipping_acknowledged === "true",
-        package_plan: shippingQuote?.package_plan ?? [],
+        ...(selectedShippingOption?.warningText === "Package size requires manual review before mailing." ? {label_purchase_error:selectedShippingOption.warningText} : {}),
+        package_plan: shippingQuote?.package_plan?.map(pkg=>selectedShippingOption?.methodCode==="economy_seed_untracked" && pkg.economyPackage ? pkg.economyPackage : pkg.seedV2 ? {
+          ...pkg,economyPackage:undefined,seedV2:{...pkg.seedV2,postageCents:selectedShippingOption?.postageCents}
+        } : pkg) ?? [],
         shippo_shipment_ids: stringArray(selectedShippingOption?.shippoShipmentIds),
         shippo_rate_ids: stringArray(selectedShippingOption?.shippoRateIds),
         estimated_delivery: estimatedDelivery(selectedShippingOption),
@@ -309,6 +317,7 @@ async function createOrCompleteOrder(session: Stripe.Checkout.Session, stripe: S
       }
     } else {
       orderId = insertedOrder.id;
+      insertedHere = true;
     }
   }
 
@@ -356,6 +365,22 @@ async function createOrCompleteOrder(session: Stripe.Checkout.Session, stripe: S
     });
   }
 
+  const paidAddress = normalizeShippingAddress(Object.fromEntries(Object.entries(session.shipping_details?.address ?? {}).filter(([,v])=>typeof v==="string")));
+  const quotedAddress = normalizeShippingAddress(shippingQuote?.destination_address ?? {});
+  const addressMatches = (["street1","street2","city","state","zip","country"] as const)
+    .every(key => paidAddress[key]?.toUpperCase() === quotedAddress[key]?.toUpperCase());
+  const planned = shippingQuote?.package_plan?.[0]?.seedV2?.inputs;
+  const itemsMatch = planned?.length && !lineItems.has_more && planned.length === orderItems.length &&
+    planned.every(item => orderItems.some(line => line.product_id === item.productId &&
+      (line.variant_id ?? "") === (item.variantKey ?? "") && line.quantity === item.quantity));
+  if (insertedHere && itemsMatch && addressMatches && session.shipping_details?.name && session.payment_status === "paid" && shippingQuote?.package_plan?.[0]?.seedV2 &&
+      selectedShippingOption?.methodCode === "usps_ground_advantage" && shippingQuote.stripe_session_id === session.id &&
+      session.total_details?.amount_shipping === selectedShippingOption.amountCents && inventory.status === "deducted") {
+    try { await autoSeedLabel(supabase,orderId,{},session.livemode); }
+    catch {
+      console.error("Seed postage held for manual review.",{orderId});
+    }
+  }
   return { status: "created", orderId, inventory };
 }
 

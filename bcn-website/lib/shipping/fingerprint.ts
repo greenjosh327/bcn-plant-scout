@@ -58,6 +58,8 @@ export function createShippingQuoteFingerprint(input: {
         shippingClasses: [...pkg.shippingClasses].sort(),
         packagePresetId: pkg.packagePresetId,
         packagePresetCode: pkg.packagePresetCode,
+        seedV2:pkg.seedV2,
+        economyPackage:pkg.economyPackage,
         weightOz: pkg.weightOz,
         lengthIn: pkg.lengthIn,
         widthIn: pkg.widthIn,

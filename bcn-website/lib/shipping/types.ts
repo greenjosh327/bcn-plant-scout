@@ -74,6 +74,8 @@ export type ShippingPackagePreset = {
 };
 
 export type ShippingSettings = {
+  standardSeedShipping?:boolean;
+  seedProfiles?: import("./seed-v2").Profile[];
   shippoEnabled: boolean;
   shippoMode: "test" | "live";
   allowedCarrier: "usps";
@@ -122,6 +124,7 @@ export type AddressValidationStatus =
   | "validation_unavailable";
 
 export type ShippingQuoteOption = ShippingMethodOption & {
+  postageCents?:number;
   id: string;
   amountCents: number;
   carrier?: string;
@@ -156,6 +159,7 @@ export type ShippingQuoteRecord = {
 };
 
 export type ShippingCartItem = {
+  scientificName?:string;
   productId: string;
   variantKey?: string;
   name: string;
@@ -185,6 +189,8 @@ export type ShippingPackageItem = {
 };
 
 export type BuiltShippingPackage = {
+  economyPackage?:BuiltShippingPackage;
+  seedV2?: {weightLimit?:boolean;flat:boolean;economy:boolean;inputs:ShippingCartItem[];postageCents?:number};
   packageIndex: number;
   packageKey: string;
   items: ShippingPackageItem[];

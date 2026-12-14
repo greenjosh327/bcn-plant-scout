@@ -1,3 +1,4 @@
+import { planSeeds, standardSeedPlan } from "./seed-v2";
 import type {
   BuiltShippingPackage,
   PackagePlanResult,
@@ -24,9 +25,6 @@ function isPositive(value: number | null | undefined): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
-function itemKey(item: ShippingCartItem) {
-  return `${item.productId}:${item.variantKey ?? ""}`;
-}
 
 function getPreset(item: ShippingCartItem, presets: ShippingPackagePreset[]) {
   if (!item.preferredPackageId) return null;
@@ -131,6 +129,13 @@ export function buildPackagePlan(
   presets: ShippingPackagePreset[],
   settings: ShippingSettings
 ): PackagePlanResult {
+  if (settings.seedProfiles && cartItems.length && cartItems.every(i=>["seed_envelope","seed_package"].includes(i.shippingClass))) {
+    if (!settings.standardSeedShipping) return planSeeds(cartItems, settings.seedProfiles);
+    const standard = standardSeedPlan(cartItems);
+    if (standard) return standard;
+    // Preserve existing live carrier quotes for overflow and unverified loads.
+    // They cannot use Economy or automatic purchasing.
+  }
   const errors: string[] = [];
   const packages: BuiltShippingPackage[] = [];
   const ignoredDigitalItems = cartItems.filter((item) => item.shippingClass === "digital");
