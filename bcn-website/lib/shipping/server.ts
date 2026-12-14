@@ -1,3 +1,4 @@
+import { profiles } from "./seed-v2";
 import { getSupabaseServiceClient } from "../supabase-service";
 import { DEFAULT_PACKAGE_PRESETS, DEFAULT_SHIPPING_SETTINGS, normalizeShippingSettings } from "./config";
 import type { ShippingPackagePreset, ShippingSettings } from "./types";
@@ -30,7 +31,7 @@ export async function getShippingRuntimeConfig(): Promise<{
   } catch {
     return {
       packagePresets: DEFAULT_PACKAGE_PRESETS,
-      settings: DEFAULT_SHIPPING_SETTINGS
+      settings: {...DEFAULT_SHIPPING_SETTINGS,seedProfiles:profiles()}
     };
   }
 
@@ -47,8 +48,9 @@ export async function getShippingRuntimeConfig(): Promise<{
     throw new Error(`Could not load shipping settings: ${settingsError.message}`);
   }
 
+  const standardSeedShipping = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/,"") === "https://hjcskfmssgpdgrhhqzvk.supabase.co" && process.env.BCN_STANDARD_SEEDS !== "off";
   return {
     packagePresets: (presetRows ?? []).map((row) => normalizePreset(row as Record<string, unknown>)),
-    settings: settingsRow ? normalizeShippingSettings(settingsRow as Record<string, unknown>) : DEFAULT_SHIPPING_SETTINGS
+    settings: {...(settingsRow ? normalizeShippingSettings(settingsRow as Record<string, unknown>) : DEFAULT_SHIPPING_SETTINGS), standardSeedShipping, seedProfiles: standardSeedShipping ? [] : process.env.BCN_SEED_PROFILES ? profiles() : undefined}
   };
 }

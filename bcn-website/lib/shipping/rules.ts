@@ -110,11 +110,11 @@ export function evaluateShippingRules(
   const seedEnvelopeQuantity = shippable.reduce((sum, item) => sum + item.quantity, 0);
   const seedEnvelopeWeight = shippable.reduce((sum, item) => sum + (item.packedWeightOz ?? 0) * item.quantity, 0);
   const economyEligible = settings.economySeedMailEnabled
-    && allSeedEnvelope
+    && (packagePlan.packages[0]?.seedV2 ? (packagePlan.packages[0].economyPackage ?? packagePlan.packages[0]).seedV2?.economy : (!settings.standardSeedShipping && allSeedEnvelope
     && packageCount === 1
     && packagePlan.packages.every(pkg => pkg.packagePresetCode === "seed_envelope_4x6")
     && seedEnvelopeQuantity <= settings.maxSeedPacketsPerEconomyEnvelope
-    && seedEnvelopeWeight <= settings.maxEconomyEnvelopeWeightOz;
+    && seedEnvelopeWeight <= settings.maxEconomyEnvelopeWeightOz));
 
   if (economyEligible) {
     options.push(makeOption({
@@ -136,7 +136,7 @@ export function evaluateShippingRules(
       const dimensions = [pkg.lengthIn,pkg.widthIn,pkg.heightIn].sort((a,b)=>b-a);
       return Number.isFinite(pkg.weightOz) && pkg.weightOz > 0 && pkg.weightOz <= 70 * 16
         && dimensions.every(n=>Number.isFinite(n)&&n>0)
-        && dimensions[0] >= 6 && dimensions[1] >= 3 && dimensions[2] >= 0.25
+        && dimensions[0] >= 6 && (pkg.seedV2 ? dimensions[1] >= 4 && dimensions[2] > 0.25 : dimensions[1] >= 3 && dimensions[2] >= 0.25)
         && dimensions[0] + 2 * (dimensions[1] + dimensions[2]) <= 130;
     })
     && shippable.every((item) =>

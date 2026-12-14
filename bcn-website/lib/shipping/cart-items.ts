@@ -10,6 +10,7 @@ export function productToShippingCartItem(product: Product, quantity: number, va
     productId: product.id,
     variantKey,
     name: product.name,
+    scientificName:product.scientificName,
     quantity: Math.max(1, Number(quantity) || 1),
     shippingClass: product.shippingClass ?? "",
     shippingEnabled: product.shippingEnabled ?? product.ships,

@@ -7,6 +7,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "codex/shipping-v2": false,
       "codex/2-shop-advertising-readiness": false
     }
   }
