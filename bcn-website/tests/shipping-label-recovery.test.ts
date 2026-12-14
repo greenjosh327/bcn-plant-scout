@@ -3,7 +3,7 @@ import {createRequire} from "node:module";
 import path from "node:path";
 import vm from "node:vm";
 import ts from "typescript";
-import {fixtures,seed} from "./seed-fixtures";
+import {fixtures,seed,parcel} from "./seed-fixtures";
 import {buildShippingQuoteDraft} from "../lib/shipping/quote-builder";
 import {autoSeedLabel} from "../lib/shipping/label-recovery";
 import {planSeeds} from "../lib/shipping/seed-v2";
@@ -248,6 +248,23 @@ test("checkout uses one mock USPS quote for the full cart, with no fallback on m
   }
   amount="";
   await assert.rejects(buildShippingQuoteDraft(input),/review required/);
+});
+test("mock Shippo receives 3 oz gross for one ten-packet parcel, with no added tare",async t=>{
+  environment(t);
+  const old=global.fetch; t.after(()=>{global.fetch=old;});
+  const shipments:Array<{parcels:Array<{weight:string;mass_unit:string}>}>=[];
+  global.fetch=async (url,init)=>{
+    if(String(url).endsWith("addresses/"))return Response.json({...destination,object_id:"dest",validation_results:{is_valid:true,is_complete:true}});
+    assert.ok(String(url).endsWith("shipments/"));
+    shipments.push(JSON.parse(String(init?.body)));
+    return Response.json({object_id:"s",rates:[{object_id:"r",provider:"USPS",amount:"5.77",currency:"USD",servicelevel:{token:"usps_ground_advantage"}}]});
+  };
+  const testParcel={...parcel,measuredOz:3,packets:[{...parcel.packets[0],id:"test-only",count:10,weightOz:undefined}]};
+  const result=await buildShippingQuoteDraft({fulfillment:"shipping",destinationAddress:destination,packagePresets:[],
+    settings:{...settings,seedProfiles:[testParcel]},cart:{lines:[],items:[],subtotalCents:1000,shippingItems:[seed("test-only",10)]}});
+  assert.equal(shipments.length,1);
+  assert.deepEqual(shipments[0].parcels.map(p=>[p.weight,p.mass_unit]),[["3","oz"]]);
+  assert.deepEqual(result.availableOptions.map(o=>o.amountCents),[699]);
 });
 test("signed Stripe webhook saves the selected package and buys once across replays",async t=>{
   environment(t);

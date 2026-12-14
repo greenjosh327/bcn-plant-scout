@@ -162,6 +162,25 @@ describe("measured seed shipping",()=>{
       assert.equal(seedOptions(plan.packages[0],{amountCents:570,shippoRateIds:["r"]} as never)[0].amountCents,570);
     }
   });
+  it("binds gross weight to the exact package, variant and counts without assuming unit weights",()=>{
+    // Synthetic contents and existing depth fixture only. No production SKU mapping.
+    const lines=[seed("test-only",10)];
+    const slot={...parcel.packets[0],id:"test-only",count:10,weightOz:undefined};
+    const measured:Profile={...parcel,measuredOz:3,packets:[slot]};
+    const box:Profile={...measured,code:"C",length:10,width:6,thickness:2,tare:2};
+    for(const p of [measured,box]){
+      const plan=planSeeds(lines,[p]);
+      assert.equal(plan.packages.length,1);
+      assert.equal(plan.packages[0].weightOz,3);
+      for(const line of [seed("test-only",9),seed("other",10),{...lines[0],variantKey:"other"}]){
+        assert.equal(planSeeds([line],[p]).packages.length,0);
+      }
+      for(const invalid of [{...p,approved:false},{...p,thickness:0},{...p,packets:[{...slot,count:undefined}]},
+        {...p,measuredOz:p.tare},{...p,limit:2},{...p,packets:[{...slot,weightOz:1}]}]){
+        assert.equal(planSeeds(lines,[invalid]).packages.length,0);
+      }
+    }
+  });
   it("never loads provisional or unapproved profiles from server configuration",t=>{
     const old=process.env.BCN_SEED_PROFILES;
     t.after(()=>{if(old===undefined)delete process.env.BCN_SEED_PROFILES;else process.env.BCN_SEED_PROFILES=old;});

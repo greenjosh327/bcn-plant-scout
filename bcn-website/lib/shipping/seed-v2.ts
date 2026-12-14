@@ -21,6 +21,8 @@ export type Profile = {
   flexible?: boolean;
   uniform?: boolean;
   mailClass?: "letter" | "flat" | "parcel";
+  // Gross scale reading for one exact recipe, already including tare.
+  // Never interpolate a packet weight or reuse it for another quantity.
   measuredOz?: number;
   // Physical tests approve each variant for this profile and its stacking allowance.
   packets: Array<{
@@ -110,6 +112,16 @@ export function planSeeds(
         a.length * a.width * a.thickness - b.length * b.width * b.thickness,
     );
   for (const p of candidates) {
+    const exact = p.measuredOz !== undefined;
+    if (
+      (p.code === "C" && !exact) ||
+      (exact &&
+        (!positive(p.measuredOz) ||
+          p.measuredOz! <= p.tare ||
+          p.measuredOz! > p.limit ||
+          p.packets.length !== items.length))
+    )
+      continue;
     let weight = p.tare,
       depth = 0,
       economy = true;
@@ -123,18 +135,18 @@ export function planSeeds(
       if (
         !slot ||
         !positive(slot.depth) ||
-        !positive(oz) ||
+        (!(exact && oz == null) && !positive(oz)) ||
         !i.shippingEnabled ||
         !Number.isSafeInteger(i.quantity) ||
         i.quantity < 1 ||
         (i.shipsAlone && count > 1) ||
         !["seed_package", "seed_envelope"].includes(i.shippingClass) ||
-        (p.code === "C" && slot.count !== i.quantity)
+        (exact && slot.count !== i.quantity)
       )
         return false;
       if (used.has(slot)) return false;
       used.add(slot);
-      weight += oz! * i.quantity;
+      if (oz != null) weight += oz * i.quantity;
       depth += slot.depth * i.quantity;
       economy &&=
         slot.economy === true &&
@@ -148,14 +160,10 @@ export function planSeeds(
     weight = Number(weight.toPrecision(14));
     depth = Number(depth.toPrecision(14));
     if (!fits || depth > p.thickness || weight > p.limit) continue;
-    if (p.code === "C") {
-      if (
-        !positive(p.measuredOz) ||
-        p.measuredOz! < weight ||
-        p.measuredOz! > p.limit ||
-        p.packets.length !== items.length
-      )
-        continue;
+    if (exact) {
+      // Reject conflicts with known contents. Unknown individual weights are
+      // unnecessary when the entire physically tested recipe was weighed.
+      if (p.measuredOz! < weight) continue;
       weight = p.measuredOz!;
     }
     const flat =
