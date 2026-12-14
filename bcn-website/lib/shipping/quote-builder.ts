@@ -1,3 +1,4 @@
+import { seedOptions } from "./seed-v2";
 import {SHIPPING_ONLY_MESSAGE,shippingOnlyCartError,validShippingAddress} from "./shipping-only";
 import { buildPackagePlan } from "./package-builder";
 import {
@@ -163,6 +164,8 @@ export async function buildShippingQuoteDraft(input: {
   const expiresAt = new Date(now.getTime() + input.settings.quoteExpirationMinutes * 60 * 1000).toISOString();
   const destinationAddress = normalizeShippingAddress(input.destinationAddress);
   const packagePlanResult = buildPackagePlan(input.cart.shippingItems, input.packagePresets, input.settings);
+  if (packagePlanResult.errors.length && input.settings.seedProfiles && input.cart.shippingItems.every(i=>i.shippingClass.startsWith("seed_"))) throw new ShippingQuoteError(packagePlanResult.errors.join(" "));
+  const seed = packagePlanResult.packages[0]?.seedV2;
   const rules = evaluateShippingRules(input.cart.shippingItems, packagePlanResult, input.settings, input.cart.subtotalCents);
   const hasPhysicalShipping = rules.hasPhysicalItems && !rules.digitalOnly;
   const messages: string[] = [];
@@ -186,7 +189,7 @@ export async function buildShippingQuoteDraft(input: {
   const shippingMethods = rules.availableMethods.filter((method) =>
     method.methodCode !== "local_pickup" && method.methodCode !== "digital_delivery"
   );
-  const extrasCents = getShippingExtras(input.cart.shippingItems, input.settings, input.cart.subtotalCents);
+  const extrasCents = seed ? 0 : getShippingExtras(input.cart.shippingItems, input.settings, input.cart.subtotalCents);
   const liveOptions = new Map<ShippingMethodCode, ShippingQuoteOption>();
 
   if (shippoResult) {
@@ -202,11 +205,13 @@ export async function buildShippingQuoteDraft(input: {
     }
   }
 
-  const availableOptions = shippingMethods
+  const availableOptions = seed ? seedOptions(packagePlanResult.packages[0],liveOptions.get("usps_ground_advantage"),
+    shippingMethods.map(quoteOptionFromMethod).find(o=>o?.methodCode==="economy_seed_untracked") ?? undefined) : shippingMethods
     .map((method) => liveOptions.get(method.methodCode) ?? quoteOptionFromMethod(method))
     .filter((option): option is ShippingQuoteOption => Boolean(option));
 
   if (availableOptions.length === 0) {
+    if (seed) throw new ShippingQuoteError("Manual shipping review required. A verified Ground Advantage rate is unavailable.");
     throw new ShippingQuoteError(getShippingBlockMessage(rules));
   }
 

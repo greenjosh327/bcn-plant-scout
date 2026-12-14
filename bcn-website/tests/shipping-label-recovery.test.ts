@@ -1,3 +1,6 @@
+import {buildShippingQuoteDraft} from "../lib/shipping/quote-builder";
+import {autoSeedLabel} from "../lib/shipping/label-recovery";
+import {planSeeds} from "../lib/shipping/seed-v2";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -174,4 +177,52 @@ test("durable recovery ledger has RLS, restricted grants and one active attempt 
   await assert.rejects(db.exec(`insert into shipping_label_attempts(order_id,status) values ('${id}','purchasing')`), /unique/);
   const result: any = await db.query("select relrowsecurity from pg_class where oid='shipping_label_attempts'::regclass"); assert.equal(result.rows[0].relrowsecurity, true);
   await db.exec("set role authenticated"); await assert.rejects(db.query("select * from shipping_label_attempts"), /permission denied/); await db.close();
+});
+test("paid seed webhook replays, competing requests, failed responses, voids and cost holds",async t=>{
+  environment(t);
+  for (const mode of ["success","failed","uncertain","refunded","economy","expensive","freshHigh","legacy","unpaid"]) {
+    const {db,order}=fakeDB();
+    const profile={code:"C",approved:true,capacity:2,flatCapacity:2,length:9,width:7,thickness:1,limit:10,tare:1,measuredOz:5,
+      packets:[{id:"p",variant:"100",count:2,depth:0.4,economy:false}]};
+    const inputs=[{productId:"p",variantKey:"100",shippingEnabled:true,shippingClass:"seed_package",quantity:2,name:"American Persimmon",packedWeightOz:2}];
+    if(mode!=="legacy"){
+      order.package_plan=planSeeds(inputs as any,[profile as any]).packages;
+      order.package_plan[0].seedV2.postageCents=mode==="expensive"?801:570;
+    }
+    Object.assign(order,{label_metadata:{},label_transaction_ids:[],label_purchase_status:mode==="refunded"?"refunded":"not_started"});
+    if(mode==="economy") order.shipping_method_code="economy_seed_untracked";
+    if(mode==="unpaid") order.payment_status="unpaid";
+    let calls=0;
+    const deps=dependencies({config:async()=>({settings:{...settings,shippoMode:"test",automaticLabelPurchase:true,seedProfiles:[profile]}}),
+      quote:async()=>{const result=await dependencies().quote();if(mode==="freshHigh") result.packageRates[0].rates[0].amountCents=801;return result;},
+      purchase:async()=>{calls++;if(mode==="uncertain") throw Error("timeout");
+        const receipt=await dependencies().purchase();return mode==="failed"?{...receipt,status:"ERROR",labelUrl:"",trackingNumber:""}:receipt;}});
+    await Promise.allSettled([autoSeedLabel(db,id,deps),autoSeedLabel(db,id,deps)]);
+    await autoSeedLabel(db,id,deps);
+    assert.equal(calls,["success","failed","uncertain"].includes(mode)?1:0,mode);
+    if(mode==="success"){assert.deepEqual(order.tracking_numbers,["fixture-track"]);assert.equal(order.label_metadata.postageCents,570);}
+    if(mode==="freshHigh") assert.match(order.label_purchase_error,/8.01/);
+  }
+});
+test("checkout uses one mock USPS quote for the full cart, with no fallback on missing rate",async t=>{
+  environment(t);
+  const old=global.fetch; t.after(()=>{global.fetch=old;});
+  let amount="5.70";
+  global.fetch=async url=>new Response(JSON.stringify(String(url).endsWith("addresses/")?
+    {...destination,object_id:"dest",validation_results:{is_valid:true,is_complete:true}}:
+    {object_id:"s",rates:amount?[{object_id:"r",provider:"USPS",amount,currency:"USD",servicelevel:{token:"usps_ground_advantage"}}]:[]}));
+  const input:any={fulfillment:"shipping",destinationAddress:destination,packagePresets:[],
+    cart:{subtotalCents:1000,shippingItems:[{shippingClass:"seed_envelope",shippingEnabled:true,productId:"milk",
+      quantity:5,packedWeightOz:0.1,name:"Milkweed",allowGroundAdvantage:true,shippingSurchargeCents:100}]},
+    settings:{...settings,seedProfiles:[{code:"A",approved:true,capacity:5,flatCapacity:5,length:7,width:4,
+      thickness:0.25,limit:3,tare:0.3,flexible:true,uniform:true,mailClass:"letter",
+      packets:[{id:"milk",variant:"",depth:0.04,economy:true}]}]}};
+  for(const price of ["5.70","8.01"]){
+    amount=price;
+    const result=await buildShippingQuoteDraft(input);
+    assert.deepEqual(result.availableOptions.map(o=>o.amountCents),[price==="5.70"?699:801,299]);
+    assert.deepEqual(result.availableOptions[0].shippoRateIds,["r"]);
+  }
+  amount="";
+  await assert.rejects(buildShippingQuoteDraft(input),/review required/);
 });

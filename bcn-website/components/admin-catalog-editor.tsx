@@ -2227,6 +2227,22 @@ function AdminOrdersDashboard() {
     setMessage(`Order marked ${formatStatus(order_status)}.`);
   }
 
+  async function mailEconomy(order: ShopOrder) {
+    if (!supabase) return;
+    const raw = window.prompt("Actual USPS postage in dollars (optional). Confirm only after mailing.", "");
+    if (raw === null) return;
+    if (raw && !/^\d{1,4}(\.\d{1,2})?$/.test(raw)) return setMessage("Enter dollars and up to two decimal places.");
+    const patch = {order_status:"shipped" as const, label_metadata:{...order.label_metadata,
+      mailedWithoutTrackingAt:order.label_metadata?.mailedWithoutTrackingAt || new Date().toISOString(),
+      ...(raw ? {postageCents:Math.round(Number(raw)*100)} : {})}};
+    const {data,error} = await supabase.from("orders").update(patch).eq("id",order.id)
+      .eq("shipping_method_code","economy_seed_untracked").eq("payment_status","paid")
+      .eq("order_status",order.order_status).select("id").single();
+    if (error || !data) return setMessage("Could not save mailing. Refresh and review the order.");
+    replaceOrder({...order,...patch});
+    setMessage("Mailed - No Tracking");
+  }
+
   function exportCsv() {
     const header = ["created_at", "customer", "email", "fulfillment", "shipping_method", "carrier_service", "estimated_delivery", "label_status", "refund_status", "tracking_status", "tracking", "quote_id", "status", "payment", "total", "items"];
     const rows = filteredOrders.map((order) => [
@@ -2628,6 +2644,7 @@ function AdminOrdersDashboard() {
             labelVoiding={labelVoidingOrderId === selected.id}
             trackingRefreshing={trackingRefreshingOrderId === selected.id}
             inventoryReturning={inventoryReturningOrderId === selected.id}
+            onMailEconomy={mailEconomy}
             onPrintPackingSlip={printPackingSlip}
           />
         ) : (
@@ -2652,6 +2669,7 @@ function OrderDetail({
   labelVoiding,
   trackingRefreshing,
   inventoryReturning,
+  onMailEconomy,
   onPrintPackingSlip
 }: {
   order: ShopOrder;
@@ -2667,6 +2685,7 @@ function OrderDetail({
   labelVoiding: boolean;
   trackingRefreshing: boolean;
   inventoryReturning: boolean;
+  onMailEconomy: (order: ShopOrder) => void;
   onPrintPackingSlip: (order: ShopOrder) => void;
 }) {
   const shippingAddress = formatShippingAddress(order.shipping_address);
@@ -2676,6 +2695,12 @@ function OrderDetail({
   const validationStatus = formatAddressValidationStatus(order.address_validation_status);
   const labelEligibility = getLabelRetryEligibility(order);
   const refundEligibility = getLabelRefundEligibility(order);
+  const plan = order.package_plan ?? [];
+  const seed = plan[0]?.seedV2 as {postageCents?:number} | undefined;
+  const collected = order.shipping_amount_cents ?? Math.round(Number(order.shipping_cost)*100);
+  const actual = order.label_metadata?.postageCents;
+  const postage = typeof actual === "number" ? actual : seed?.postageCents;
+  const economy = order.shipping_method_code === "economy_seed_untracked";
   const labelStatus = formatLabelPurchaseStatus(order.label_purchase_status);
   const refundStatus = formatLabelRefundStatus(order.label_refund_status);
   const trackingStatus = formatTrackingStatus(order.tracking_status);
@@ -2742,7 +2767,16 @@ function OrderDetail({
               {order.estimated_delivery ? <p>Estimated delivery: {order.estimated_delivery}</p> : null}
               {validationStatus ? <p>Address validation: {validationStatus}</p> : null}
               {order.untracked_shipping_acknowledged ? <p>Economy Seed Mail no-tracking acknowledged.</p> : null}
-              <p>Label: {labelStatus}</p>
+              <p>Collected {formatMoney(collected/100,order.currency)} · {plan.length || "Unknown"} {plan.length===1 ? "package" : "packages"} · {plan.map(p=>String(p.packagePresetCode || "Custom")).join(", ")}</p>
+              <p>{typeof actual === "number" ? "Actual" : "Estimated"} postage {postage == null ? "pending" : formatMoney(postage/100,order.currency)} · Margin {postage == null ? "pending" : formatMoney((collected-postage)/100,order.currency)}</p>
+              <p>Label: {economy ? (order.label_metadata?.mailedWithoutTrackingAt ? "Mailed - No Tracking" : "Manual USPS postage") : labelStatus}</p>
+              {seed && !economy && !hasLabels && <p className="text-rust">Manual review required. {Number(postage)>800 ? "Postage exceeds $8." : ""} Check label history before approving postage.</p>}
+              {seed && economy && order.payment_status==="paid" && ["new","shipped"].includes(order.order_status) &&
+                <button className="button button-secondary" onClick={()=>onMailEconomy(order)}>{order.order_status==="shipped" ? "Record postage" : "Mark Mailed - No Tracking"}</button>}
+              {shippingAddress && <button className="button button-secondary" onClick={()=>{
+                const page=window.open("","_blank");
+                if(page){ page.document.body.style.whiteSpace="pre-line"; page.document.body.textContent=shippingAddress; page.print(); }
+              }}>Print mailing address</button>}
               {order.label_refund_status && order.label_refund_status !== "not_requested" ? <p>Refund: {refundStatus}</p> : null}
               {order.label_purchase_error ? <p className="text-rust">Label error: {order.label_purchase_error}</p> : null}
               {order.label_refund_error ? <p className="text-rust">Refund error: {order.label_refund_error}</p> : null}
@@ -2780,22 +2814,22 @@ function OrderDetail({
       </div>
 
       <div className="flex flex-wrap gap-3">
-        <button className="button button-primary" onClick={() => onStatus(order, "ready_for_pickup")}>Ready for Pickup</button>
-        <button className="button button-secondary" onClick={() => onStatus(order, "shipped")}>Mark Shipped</button>
+        {!seed && <button className="button button-primary" onClick={() => onStatus(order, "ready_for_pickup")}>Ready for Pickup</button>}
+        {!(seed && economy) && <button className="button button-secondary" onClick={() => onStatus(order, "shipped")}>Mark Shipped</button>}
         <button className="button button-secondary" onClick={() => onStatus(order, "fulfilled")}>Mark Fulfilled</button>
-        <button className="button button-secondary" onClick={() => onCopyPickupEmail(order)}>Copy Pickup Email</button>
+        {!seed && <button className="button button-secondary" onClick={() => onCopyPickupEmail(order)}>Copy Pickup Email</button>}
         <button className="button button-secondary" onClick={() => onCopyCustomerUpdate(order)}>Copy Customer Update</button>
         {order.fulfillment_type === "shipping" ? (
           <button className="button button-secondary" onClick={() => onCopyShippingAddress(order)}>Copy Address</button>
         ) : null}
-        {order.fulfillment_type === "shipping" && !hasLabels ? (
+        {order.fulfillment_type === "shipping" && !economy && !hasLabels ? (
           <button
             className="button button-primary"
             disabled={!labelEligibility.eligible || labelPurchasing}
             onClick={() => onBuyShippingLabel(order)}
             title={labelEligibility.reason || "Prepare a fresh rate and approve the price before buying postage"}
           >
-            {labelPurchasing ? "Checking Label..." : "Retry Shipping Label"}
+            {labelPurchasing ? "Checking Label..." : seed ? "Review and approve postage" : "Retry Shipping Label"}
           </button>
         ) : null}
         {order.fulfillment_type === "shipping" && hasLabels ? (

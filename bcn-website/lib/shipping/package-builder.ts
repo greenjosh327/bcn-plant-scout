@@ -1,3 +1,4 @@
+import { planSeeds } from "./seed-v2";
 import type {
   BuiltShippingPackage,
   PackagePlanResult,
@@ -128,6 +129,9 @@ export function buildPackagePlan(
   presets: ShippingPackagePreset[],
   settings: ShippingSettings
 ): PackagePlanResult {
+  if (settings.seedProfiles && cartItems.length && cartItems.every(i=>["seed_envelope","seed_package"].includes(i.shippingClass))) {
+    return planSeeds(cartItems,settings.seedProfiles);
+  }
   const errors: string[] = [];
   const packages: BuiltShippingPackage[] = [];
   const ignoredDigitalItems = cartItems.filter((item) => item.shippingClass === "digital");

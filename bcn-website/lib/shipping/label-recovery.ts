@@ -1,3 +1,4 @@
+import { planSeeds } from "./seed-v2";
 import { createHash } from "node:crypto";
 import type { SupabaseServiceClient } from "../admin-api";
 import { normalizeShippingAddress } from "./address";
@@ -12,6 +13,7 @@ type RecoveryOrder = Omit<LabelPurchaseOrder, 'label_metadata'> & {
   id: string; package_plan: BuiltShippingPackage[]; currency: string; total: unknown; shipping_method_code: string;
   validated_shipping_address?: Parameters<typeof normalizeShippingAddress>[0]; shipping_address?: Parameters<typeof normalizeShippingAddress>[0];
   shippo_shipment_ids?: unknown; label_rate_ids?: unknown; tracking_urls?: unknown;
+  label_refund_status?: string;
   label_purchased_at?: string | null;
   label_metadata?: { purchases?: Array<{ transactionId?: string; status?: string }>; recovery_attempts?: unknown } | null;
 };
@@ -37,7 +39,7 @@ const success = (p: ShippoLabelPurchase) => p.status === "SUCCESS";
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 export function labelOrderFingerprint(order: RecoveryOrder, settings: ShippingSettings) {
-  return hash({ sender: getShipFromAddress(settings), destination: normalizeShippingAddress(order.validated_shipping_address ?? order.shipping_address),
+  return hash({ sender: getShipFromAddress(settings), destination: normalizeShippingAddress(order.package_plan[0]?.seedV2 ? order.shipping_address : order.validated_shipping_address ?? order.shipping_address),
     packages: order.package_plan, method: order.shipping_method_code!, payment: order.payment_status,
     fulfillment: order.fulfillment_type, total: order.total, currency: order.currency });
 }
@@ -115,6 +117,7 @@ export async function prepareLabelRecovery(db: SupabaseServiceClient, orderId: s
   const order = await loadOrder(db, orderId);
   validateOrder(order);
   const settings = await config(deps);
+  verifySeedPlan(order,settings);
   const recovered = await reconcile(db, order, deps);
   if (recovered) return recovered;
   await db.from("shipping_label_attempts").update({ status: "expired" }).eq("order_id", orderId)
@@ -128,7 +131,7 @@ export async function prepareLabelRecovery(db: SupabaseServiceClient, orderId: s
   try {
     const previousSenders = await deps.inspect(strings(order.shippo_shipment_ids));
     const quote = await deps.quote({ settings, packages: order.package_plan as BuiltShippingPackage[],
-      destinationAddress: normalizeShippingAddress(order.validated_shipping_address ?? order.shipping_address) });
+      destinationAddress: normalizeShippingAddress(order.package_plan[0]?.seedV2 ? order.shipping_address : order.validated_shipping_address ?? order.shipping_address) });
     if (!quote.providerAvailable || !["validated", "corrected"].includes(quote.validationStatus)) {
       throw new LabelRecoveryError("A corrected shipment could not be quoted. Verify the shipping configuration and destination; no label was purchased.", 502);
     }
@@ -136,7 +139,7 @@ export async function prepareLabelRecovery(db: SupabaseServiceClient, orderId: s
       const rates = quote.packageRates.find(group => group.packageKey === pkg.packageKey)?.rates
         .filter(rate => rate.methodCode === order.shipping_method_code && rate.currency === "usd") ?? [];
       const rate = rates.sort((a, b) => a.amountCents - b.amountCents)[0];
-      if (!rate) throw new LabelRecoveryError("A fresh equivalent USPS service rate is unavailable. No substitute service was selected.", 502);
+      if (!rate || !rate.rateId || !Number.isSafeInteger(rate.amountCents) || rate.amountCents <= 0) throw new LabelRecoveryError("A fresh equivalent USPS service rate is unavailable. No substitute service was selected.", 502);
       return rate;
     });
     const proposal: LabelProposal = { rateIds: selected.map(r => r.rateId), shipmentIds: selected.map(r => r.shipmentId),
@@ -157,6 +160,7 @@ export async function purchaseLabelRecovery(db: SupabaseServiceClient, orderId: 
   const order = await loadOrder(db, orderId);
   validateOrder(order);
   const settings = await config(deps);
+  verifySeedPlan(order,settings);
   const recovered = await reconcile(db, order, deps);
   if (recovered) return recovered;
   const { data: attempt, error } = await db.from("shipping_label_attempts").select("*").eq("id", approval.proposalId).eq("order_id", orderId).maybeSingle();
@@ -169,7 +173,7 @@ export async function purchaseLabelRecovery(db: SupabaseServiceClient, orderId: 
     .eq("id", attempt.id).eq("status", "ready").select("id").maybeSingle();
   if (lockError || !locked) throw new LabelRecoveryError("This label approval is already being purchased. No duplicate request was sent.");
   const { data: reserved, error: reserveError } = await db.from("orders").update({ label_purchase_status: "purchasing", label_purchase_error: null })
-    .eq("id", orderId).eq("label_purchase_status", order.label_purchase_status).select("id").maybeSingle();
+    .eq("id", orderId).eq("payment_status","paid").eq("order_status",order.order_status).eq("label_purchase_status", order.label_purchase_status).select("id").maybeSingle();
   if (reserveError || !reserved) {
     await saveAttempt(db, attempt.id, { status: "failed" });
     throw new LabelRecoveryError("The order label status changed. Reload before retrying.");
@@ -183,10 +187,13 @@ export async function purchaseLabelRecovery(db: SupabaseServiceClient, orderId: 
       await saveAttempt(db, attempt.id, { purchases });
       if (purchase.status !== "SUCCESS") break;
     }
-    const complete = purchases.length === proposal.rateIds.length && purchases.every(p => success(p) && p.labelUrl && p.trackingNumber);
+    const complete = purchases.length === proposal.rateIds.length && purchases.every(p => success(p) && p.transactionId && p.labelUrl && p.trackingNumber);
     const definite = purchases.every(p => p.status === "ERROR" || (success(p) && p.labelUrl && p.trackingNumber));
     const state = complete ? "purchased" : definite ? "failed" : "unknown";
     const { error: updateError } = await db.from("orders").update({ ...historyPatch(order, purchases, attempt.id),
+      ...(complete && order.package_plan[0]?.seedV2 ? {label_metadata:{
+        ...historyPatch(order,purchases,attempt.id).label_metadata,postageCents:proposal.amountCents
+      }} : {}),
       label_purchase_status: complete ? "purchased" : state === "unknown" ? "purchasing" : "failed",
       label_purchase_error: complete ? null : "The label was not fully completed. Provider reconciliation is required before another purchase.",
       ...(complete ? { label_purchased_at: new Date().toISOString(), tracking_status: "PRE_TRANSIT" } : {})
@@ -202,4 +209,37 @@ export async function purchaseLabelRecovery(db: SupabaseServiceClient, orderId: 
     }
     throw error instanceof LabelRecoveryError ? error : new LabelRecoveryError("Label purchase outcome is uncertain. Reconcile the provider transaction before retrying; no automatic purchase retry was sent.", 503);
   }
+}
+function verifySeedPlan(order:RecoveryOrder, settings:ShippingSettings) {
+  const pkg = order.package_plan[0];
+  if (!pkg?.seedV2) return;
+  const fresh = planSeeds(pkg.seedV2.inputs, settings.seedProfiles ?? []).packages[0];
+  if (!fresh || order.package_plan.length !== 1 || fresh.packagePresetCode !== pkg.packagePresetCode ||
+      fresh.weightOz !== pkg.weightOz || fresh.lengthIn !== pkg.lengthIn || fresh.widthIn !== pkg.widthIn ||
+      fresh.heightIn !== pkg.heightIn || (order.label_refund_status && order.label_refund_status !== "not_requested")) {
+    throw new LabelRecoveryError("Package approval or refund status changed. Review before shipping.");
+  }
+}
+
+// Only invoked by the winning Stripe order insert, never by replay or Admin.
+export async function autoSeedLabel(db:SupabaseServiceClient,id:string,dependencies:Partial<Dependencies>={},stripeLive=false) {
+  const order = await loadOrder(db,id);
+  const seed = order.package_plan?.[0]?.seedV2;
+  if (!seed || order.shipping_method_code !== "usps_ground_advantage" || order.payment_status !== "paid" ||
+      order.order_status !== "new" || order.label_purchase_status !== "not_started" ||
+      order.label_transaction_ids?.length || order.label_purchased_at || order.label_metadata?.purchases?.length ||
+      !seed.postageCents || !Number.isSafeInteger(seed.postageCents) || seed.postageCents < 1 || seed.postageCents > 800) return;
+  const deps = {...defaults,...dependencies};
+  const settings = await config(deps);
+  if (stripeLive !== (settings.shippoMode === "live") || !settings.allowedUspsServiceLevels.includes("usps_ground_advantage") || !settings.automaticLabelPurchase || !settings.groundAdvantageEnabled ||
+      !getShippoToken()?.startsWith(settings.shippoMode === "live" ? "shippo_live_" : "shippo_test_")) return;
+  const proposal = await prepareLabelRecovery(db,id,deps);
+  if (proposal.existing) return;
+  if (proposal.amountCents > 800 || proposal.rateIds.length !== 1 || !Number.isSafeInteger(proposal.amountCents) || proposal.amountCents <= 0) {
+    await db.from("orders").update({label_purchase_error:"Review fresh postage of $" + (proposal.amountCents/100).toFixed(2) + " before purchase."})
+      .eq("id",id).eq("label_purchase_status","not_started");
+    return;
+  }
+  await purchaseLabelRecovery(db,id,{proposalId:proposal.proposalId,approvedAmountCents:proposal.amountCents},
+    {...deps,config:async()=>({settings,packagePresets:[]})});
 }

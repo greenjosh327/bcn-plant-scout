@@ -21,6 +21,13 @@ test("actual Orders UI offers retry for an ERROR transaction and print only for 
     label_metadata: { purchases: [{ status: "ERROR" }] }, label_urls: [], tracking_numbers: [] };
   const component = (sandboxModule.exports as any).OrderDetailForTest;
   const render = (o: any) => renderToStaticMarkup(React.createElement(component, { order: o, labelPurchasing: false, labelVoiding: false, trackingRefreshing: false, inventoryReturning: false }));
+  const seed = { ...order, label_purchase_status:"not_started", label_transaction_ids:[],label_metadata:{},
+    package_plan:[{packagePresetCode:"seed_v2_B",seedV2:{postageCents:801}}],shipping_amount_cents:801 };
+  assert.match(render(seed), /Review and approve postage/);
+  assert.match(render(seed), /Postage exceeds/);
+  const economy = render({...seed,shipping_method_code:"economy_seed_untracked",shipping_amount_cents:299});
+  assert.match(economy,/Mark Mailed/); assert.match(economy,/Print mailing address|Print Packing Slip/);
+  assert.doesNotMatch(economy,/Review and approve postage|Retry Shipping Label/);
   const failed = render(order); assert.match(failed, /Retry Shipping Label/); assert.doesNotMatch(failed, /Print Shipping Label/);
   const purchased = render({ ...order, label_purchase_status: "purchased", label_urls: ["https://example.test/label.pdf"], tracking_numbers: ["fixture"] });
   assert.match(purchased, /Print Shipping Label/); assert.doesNotMatch(purchased, /Retry Shipping Label/);

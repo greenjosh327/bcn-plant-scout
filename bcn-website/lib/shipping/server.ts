@@ -1,3 +1,4 @@
+import { profiles } from "./seed-v2";
 import { getSupabaseServiceClient } from "../supabase-service";
 import { DEFAULT_PACKAGE_PRESETS, DEFAULT_SHIPPING_SETTINGS, normalizeShippingSettings } from "./config";
 import type { ShippingPackagePreset, ShippingSettings } from "./types";
@@ -30,7 +31,7 @@ export async function getShippingRuntimeConfig(): Promise<{
   } catch {
     return {
       packagePresets: DEFAULT_PACKAGE_PRESETS,
-      settings: DEFAULT_SHIPPING_SETTINGS
+      settings: {...DEFAULT_SHIPPING_SETTINGS,seedProfiles:profiles()}
     };
   }
 
@@ -49,6 +50,6 @@ export async function getShippingRuntimeConfig(): Promise<{
 
   return {
     packagePresets: (presetRows ?? []).map((row) => normalizePreset(row as Record<string, unknown>)),
-    settings: settingsRow ? normalizeShippingSettings(settingsRow as Record<string, unknown>) : DEFAULT_SHIPPING_SETTINGS
+    settings: {...(settingsRow ? normalizeShippingSettings(settingsRow as Record<string, unknown>) : DEFAULT_SHIPPING_SETTINGS), seedProfiles:profiles()}
   };
 }
